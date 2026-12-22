@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Escala Pascom — Paróquia São João Batista</title>
+  <style>
+    :root {
+      --bg: #f7f6f2;
+      --surface: #ffffff;
+      --surface-alt: #f1efe9;
+      --primary: #1b2a41;
+      --accent: #b85d3b;
+      --accent-soft: #f9ebe5;
+      --success: #166534;
+      --success-soft: #dcfce7;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e1d8;
+      --radius: 14px;
+      --shadow: 0 4px 18px rgba(27, 42, 65, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    header {
+      background: var(--primary);
+      color: #ffffff;
+      padding: 28px 20px 24px;
+    }
+
+    .header-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .brand h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand p {
+      font-size: 0.92rem;
+      color: rgba(255, 255, 255, 0.78);
+      margin-top: 2px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-refresh {
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .btn-refresh:hover {
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 22px 16px 60px;
+    }
+
+    .controls-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      margin-bottom: 20px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary);
+    }
+
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 10px;
+    }
+
+    .filters input,
+    .filters select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #ffffff;
+      font-size: 0.92rem;
+      color: var(--text);
+      outline: none;
+    }
+
+    .filters input:focus,
+    .filters select:focus {
+      border-color: var(--accent);
+    }
+
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-bottom: 16px;
+      padding: 0 4px;
+    }
+
+    .date-group {
+      margin-bottom: 24px;
+    }
+
+    .date-heading {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--primary);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    .cards-grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .event-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .event-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--surface-alt);
+    }
+
+    .event-title {
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .event-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .meta-pill {
+      background: var(--surface-alt);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-weight: 500;
+    }
+
+    .assignments-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .assignment-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #faf9f6;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .person-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .person-name {
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: var(--text);
+    }
+
+    .person-role {
+      font-size: 0.82rem;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .row-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn-sm {
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.18s;
+    }
+
+    .btn-confirm {
+      background: #ffffff;
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    .btn-confirm:hover {
+      border-color: var(--success);
+      color: var(--success);
+    }
+
+    .btn-confirm.confirmed {
+      background: var(--success-soft);
+      border-color: #86efac;
+      color: var(--success);
+    }
+
+    .btn-swap {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: #f2cfc2;
+    }
+
+    .btn-swap:hover {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .member-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .member-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--surface-alt);
+    }
+
+    .member-count {
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .state-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .state-box.error {
+      border-color: #fca5a5;
+      color: #991b1b;
+      background: #fef2f2;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      background: var(--surface);
+      width: 100%;
+      max-width: 460px;
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+    }
+
+    .modal h2 {
+      font-size: 1.15rem;
+      color: var(--primary);
+      margin-bottom: 6px;
+    }
+
+    .modal-summary {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.88rem;
+      margin: 12px 0 14px;
+    }
+
+    .form-group {
+      margin-bottom: 12px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 600;
+      margin-bottom: 5px;
+      color: var(--primary);
+    }
+
+    .form-group input,
+    .form-group textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .btn-cancel {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-whatsapp {
+      background: #16a34a;
+      color: #ffffff;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-whatsapp:hover {
+      background: #15803d;
+    }
+
+    @media (max-width: 600px) {
+      .brand h1 {
+        font-size: 1.28rem;
+      }
+      .assignment-row {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .row-actions {
+        width: 100%;
+      }
+      .btn-sm {
+        flex: 1;
+        text-align: center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <h1>Escala Pascom</h1>
+        <p>Paróquia São João Batista • Atualização automática via planilha</p>
+      </div>
+      <div class="header-actions">
+        <button id="refreshBtn" class="btn-refresh" type="button">Atualizar escala</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="controls-card">
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="timeline" type="button">Linha do Tempo</button>
+        <button class="tab-btn" data-tab="members" type="button">Por Integrante</button>
+      </div>
+
+      <div class="filters">
+        <input id="searchInput" type="search" placeholder="Buscar celebração, local ou função..." />
+        <select id="memberFilter">
+          <option value="">Todos os integrantes</option>
+        </select>
+        <select id="celebrationFilter">
+          <option value="">Todas as celebrações</option>
+        </select>
+      </div>
+    </section>
+
+    <div class="status-bar">
+      <span id="countInfo">Carregando escala...</span>
+      <span id="syncInfo"></span>
+    </div>
+
+    <div id="content">
+      <div class="state-box">Buscando dados atualizados no Google Sheets...</div>
+    </div>
+  </main>
+
+  <!-- Modal de Troca via WhatsApp -->
+  <div id="swapModal" class="modal-backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">Solicitar troca de escala</h2>
+      <p style="font-size: 0.86rem; color: var(--muted);">
+        Preencha os detalhes abaixo para gerar a mensagem pronta no WhatsApp.
+      </p>
+      <div id="modalSummary" class="modal-summary"></div>
+
+      <div class="form-group">
+        <label for="swapSubstitute">Sugerir substituto (opcional)</label>
+        <input id="swapSubstitute" type="text" placeholder="Ex.: Maria ou deixar em aberto" />
+      </div>
+
+      <div class="form-group">
+        <label for="swapReason">Motivo / observação (opcional)</label>
+        <textarea id="swapReason" rows="3" placeholder="Ex.: Terei compromisso nesse horário..."></textarea>
+      </div>
+
+      <div class="modal-actions">
+        <button id="closeModalBtn" class="btn-cancel" type="button">Cancelar</button>
+        <button id="sendWhatsappBtn" class="btn-whatsapp" type="button">Enviar no WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SHEET_CSV_URL =
+      "https://docs.google.com/spreadsheets/d/e/2PACX-1vSv8k1x2UftdbqJuReMuapDW0tHk73MSLF2zVIb4zL6n_Pls4etEzImN7smCCsQFzgeLnIvPGoOzHdF/pub?gid=0&single=true&output=csv";
+
+    const STORAGE_KEY = "pascom_confirmacoes_v1";
+
+    let allItems = [];
+    let currentTab = "timeline";
+    let selectedSwapItem = null;
+    let confirmations = loadConfirmations();
+
+    const contentEl = document.getElementById("content");
+    const countInfoEl = document.getElementById("countInfo");
+    const syncInfoEl = document.getElementById("syncInfo");
+    const searchInput = document.getElementById("searchInput");
+    const memberFilter = document.getElementById("memberFilter");
+    const celebrationFilter = document.getElementById("celebrationFilter");
+    const refreshBtn = document.getElementById("refreshBtn");
+
+    const swapModal = document.getElementById("swapModal");
+    const modalSummary = document.getElementById("modalSummary");
+    const swapSubstitute = document.getElementById("swapSubstitute");
+    const swapReason = document.getElementById("swapReason");
+    const closeModalBtn = document.getElementById("closeModalBtn");
+    const sendWhatsappBtn = document.getElementById("sendWhatsappBtn");
+
+    function loadConfirmations() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      } catch {
+        return {};
+      }
+    }
+
+    function saveConfirmations() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(confirmations));
+      } catch {
+        // Ignora erro caso armazenamento local esteja bloqueado
+      }
+    }
+
+    function normalizeKey(str) {
+      return String(str || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function parseCSV(text) {
+      const rows = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const next = text[i + 1];
+
+        if (inQuotes) {
+          if (char === '"' && next === '"') {
+            field += '"';
+            i++;
+          } else if (char === '"') {
+            inQuotes = false;
+          } else {
+            field += char;
+          }
+        } else {
+          if (char === '"') {
+            inQuotes = true;
+          } else if (char === ",") {
+            row.push(field.trim());
+            field = "";
+          } else if (char === "\r" && next === "\n") {
+            row.push(field.trim());
+            rows.push(row);
+            row = [];
+            field = "";
+            i++;
+          } else if (char === "\n" || char === "\r") {
+            row.push(field.trim());
+            rows.push(row);
+            row = [];
+            field = "";
+          } else {
+            field += char;
+          }
+        }
+      }
+
+      if (field.length > 0 || row.length > 0) {
+        row.push(field.trim());
+        rows.push(row);
+      }
+
+      return rows.filter((r) => r.some((cell) => cell !== ""));
+    }
+
+    function parseDateValue(dateStr) {
+      const clean = String(dateStr || "").trim();
+      const brMatch = clean.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);
+      if (brMatch) {
+        const day = Number(brMatch[1]);
+        const month = Number(brMatch[2]) - 1;
+        let year = brMatch[3] ? Number(brMatch[3]) : new Date().getFullYear();
+        if (year < 100) year += 2000;
+        return new Date(year, month, day).getTime();
+      }
+      const isoMatch = clean.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (isoMatch) {
+        return new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3])).getTime();
+      }
+      return Number.MAX_SAFE_INTEGER;
+    }
+
+    function parseTimeValue(timeStr) {
+      const match = String(timeStr || "").match(/(\d{1,2})[:hH](\d{2})?/);
+      if (!match) return 9999;
+      return Number(match[1]) * 60 + Number(match[2] || 0);
+    }
+
+    function getField(rowObj, aliases) {
+      for (const key of aliases) {
+        if (rowObj[key] !== undefined && rowObj[key] !== "") {
+          return rowObj[key];
+        }
+      }
+      return "";
+    }
+
+    async function fetchSchedule() {
+      contentEl.innerHTML = '<div class="state-box">Atualizando dados da planilha...</div>';
+      try {
+        const separator = SHEET_CSV_URL.includes("?") ? "&" : "?";
+        const response = await fetch(`${SHEET_CSV_URL}${separator}_t=${Date.now()}`, {
+          cache: "no-store"
+        });
+
+        if (!response.ok) {
+          throw new Error(`Erro HTTP ${response.status}`);
+        }
+
+        const csvText = await response.text();
+        const rows = parseCSV(csvText);
+
+        if (rows.length < 2) {
+          allItems = [];
+          populateFilters();
+          render();
+          return;
+        }
+
+        const headers = rows[0].map(normalizeKey);
+
+        allItems = rows
+          .slice(1)
+          .map((cells, index) => {
+            const obj = {};
+            headers.forEach((h, i) => {
+              obj[h] = (cells[i] || "").trim();
+            });
+
+            const data = getField(obj, ["data", "dia", "date"]);
+            const horario = getField(obj, ["horario", "hora", "time"]);
+            const local = getField(obj, ["local", "igreja", "capela", "comunidade"]);
+            const celebracao = getField(obj, ["celebracao", "evento", "missa", "titulo"]);
+            const pessoa = getField(obj, ["pessoa", "integrante", "nome", "agente", "membro", "escalado"]);
+            const funcao = getField(obj, ["funcao", "cargo", "papel", "atividade", "servico"]);
+
+            const itemKey = normalizeKey(`${data}|${horario}|${local}|${celebracao}|${pessoa}|${funcao}`);
+
+            return {
+              idx: index,
+              key: itemKey,
+              data: data || "Data a definir",
+              horario: horario || "Horário a definir",
+              local: local || "Local a definir",
+              celebracao: celebracao || "Celebração",
+              pessoa: pessoa || "A definir",
+              funcao: funcao || "Pascom",
+              sortDate: parseDateValue(data),
+              sortTime: parseTimeValue(horario)
+            };
+          })
+          .filter((item) => item.data !== "Data a definir" || item.pessoa !== "A definir" || item.celebracao !== "Celebração")
+          .sort((a, b) => a.sortDate - b.sortDate || a.sortTime - b.sortTime || a.idx - b.idx);
+
+        const now = new Date();
+        syncInfoEl.textContent = `Atualizado às ${now.toLocaleTimeString("pt-BR", {
+          hour: "2-digit",
+          minute: "2-digit"
+        })}`;
+
+        populateFilters();
+        render();
+      } catch (err) {
+        contentEl.innerHTML = `
+          <div class="state-box error">
+            <strong>Não foi possível carregar a planilha.</strong><br />
+            Verifique sua conexão e se a aba continua publicada como CSV na web.<br /><br />
+            <button type="button" class="btn-sm btn-swap" onclick="fetchSchedule()">Tentar novamente</button>
+          </div>
+        `;
+        countInfoEl.textContent = "Falha na sincronização";
+      }
+    }
+
+    function populateFilters() {
+      const currentMember = memberFilter.value;
+      const currentCelebration = celebrationFilter.value;
+
+      const members = [...new Set(allItems.map((i) => i.pessoa).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, "pt-BR")
+      );
+      const celebrations = [...new Set(allItems.map((i) => i.celebracao).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, "pt-BR")
+      );
+
+      memberFilter.innerHTML =
+        '<option value="">Todos os integrantes</option>' +
+        members.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+
+      celebrationFilter.innerHTML =
+        '<option value="">Todas as celebrações</option>' +
+        celebrations.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+
+      if (members.includes(currentMember)) memberFilter.value = currentMember;
+      if (celebrations.includes(currentCelebration)) celebrationFilter.value = currentCelebration;
+    }
+
+    function getFilteredItems() {
+      const term = normalizeKey(searchInput.value);
+      const member = memberFilter.value;
+      const celebration = celebrationFilter.value;
+
+      return allItems.filter((item) => {
+        if (member && item.pessoa !== member) return false;
+        if (celebration && item.celebracao !== celebration) return false;
+        if (term) {
+          const haystack = normalizeKey(
+            `${item.data} ${item.horario} ${item.local} ${item.celebracao} ${item.pessoa} ${item.funcao}`
+          );
+          if (!haystack.includes(term)) return false;
+        }
+        return true;
+      });
+    }
+
+    function render() {
+      const filtered = getFilteredItems();
+
+      if (filtered.length === 0) {
+        countInfoEl.textContent = "0 escalas encontradas";
+        contentEl.innerHTML = '<div class="state-box">Nenhuma escala encontrada com os filtros atuais.</div>';
+        return;
+      }
+
+      if (currentTab === "timeline") {
+        renderTimeline(filtered);
+      } else {
+        renderByMember(filtered);
+      }
+    }
+
+    function renderTimeline(items) {
+      const byDate = new Map();
+
+      items.forEach((item) => {
+        if (!byDate.has(item.data)) byDate.set(item.data, new Map());
+        const eventGroupKey = `${item.horario}||${item.local}||${item.celebracao}`;
+        const dateMap = byDate.get(item.data);
+        if (!dateMap.has(eventGroupKey)) {
+          dateMap.set(eventGroupKey, {
+            data: item.data,
+            horario: item.horario,
+            local: item.local,
+            celebracao: item.celebracao,
+            members: []
+          });
+        }
+        dateMap.get(eventGroupKey).members.push(item);
+      });
+
+      let totalEvents = 0;
+      let html = "";
+
+      byDate.forEach((eventsMap, dateLabel) => {
+        totalEvents += eventsMap.size;
+        html += `<section class="date-group">
+          <div class="date-heading">${escapeHtml(dateLabel)}</div>
+          <div class="cards-grid">`;
+
+        eventsMap.forEach((ev) => {
+          html += `
+            <article class="event-card">
+              <div class="event-header">
+                <div>
+                  <div class="event-title">${escapeHtml(ev.celebracao)}</div>
+                  <div class="event-meta">
+                    <span class="meta-pill">${escapeHtml(ev.horario)}</span>
+                    <span class="meta-pill">${escapeHtml(ev.local)}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="assignments-list">
+                ${ev.members
+                  .map((m) => {
+                    const isConfirmed = Boolean(confirmations[m.key]);
+                    return `
+                      <div class="assignment-row">
+                        <div class="person-info">
+                          <span class="person-name">${escapeHtml(m.pessoa)}</span>
+                          <span class="person-role">${escapeHtml(m.funcao)}</span>
+                        </div>
+                        <div class="row-actions">
+                          <button
+                            type="button"
+                            class="btn-sm btn-confirm ${isConfirmed ? "confirmed" : ""}"
+                            data-action="confirm"
+                            data-key="${escapeHtml(m.key)}"
+                          >
+                            ${isConfirmed ? "Confirmado ✓" : "Confirmar presença"}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn-sm btn-swap"
+                            data-action="swap"
+                            data-idx="${m.idx}"
+                          >
+                            Pedir troca
+                          </button>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>
+            </article>
+          `;
+        });
+
+        html += `</div></section>`;
+      });
+
+      countInfoEl.textContent = `${totalEvents} celebração(ões) • ${items.length} escala(s)`;
+      contentEl.innerHTML = html;
+    }
+
+    function renderByMember(items) {
+      const byMember = new Map();
+
+      items.forEach((item) => {
+        if (!byMember.has(item.pessoa)) byMember.set(item.pessoa, []);
+        byMember.get(item.pessoa).push(item);
+      });
+
+      const sortedMembers = [...byMember.entries()].sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
+      countInfoEl.textContent = `${sortedMembers.length} integrante(s) • ${items.length} escala(s)`;
+
+      contentEl.innerHTML = `<div class="cards-grid">
+        ${sortedMembers
+          .map(
+            ([memberName, list]) => `
+            <article class="member-card">
+              <div class="member-header">
+                <div class="event-title">${escapeHtml(memberName)}</div>
+                <span class="member-count">${list.length} escala(s)</span>
+              </div>
+              <div class="assignments-list">
+                ${list
+                  .map((m) => {
+                    const isConfirmed = Boolean(confirmations[m.key]);
+                    return `
+                      <div class="assignment-row">
+                        <div class="person-info">
+                          <span class="person-name">${escapeHtml(m.data)} • ${escapeHtml(m.horario)} — ${escapeHtml(m.celebracao)}</span>
+                          <span class="person-role">${escapeHtml(m.funcao)} • ${escapeHtml(m.local)}</span>
+                        </div>
+                        <div class="row-actions">
+                          <button
+                            type="button"
+                            class="btn-sm btn-confirm ${isConfirmed ? "confirmed" : ""}"
+                            data-action="confirm"
+                            data-key="${escapeHtml(m.key)}"
+                          >
+                            ${isConfirmed ? "Confirmado ✓" : "Confirmar presença"}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn-sm btn-swap"
+                            data-action="swap"
+                            data-idx="${m.idx}"
+                          >
+                            Pedir troca
+                          </button>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>
+            </article>
+          `
+          )
+          .join("")}
+      </div>`;
+    }
+
+    function openSwapModal(item) {
+      selectedSwapItem = item;
+      swapSubstitute.value = "";
+      swapReason.value = "";
+      modalSummary.innerHTML = `
+        <strong>${escapeHtml(item.celebracao)}</strong><br />
+        Data: ${escapeHtml(item.data)} às ${escapeHtml(item.horario)}<br />
+        Local: ${escapeHtml(item.local)}<br />
+        Escalado(a): ${escapeHtml(item.pessoa)} (${escapeHtml(item.funcao)})
+      `;
+      swapModal.classList.add("open");
+      swapModal.setAttribute("aria-hidden", "false");
+    }
+
+    function closeSwapModal() {
+      swapModal.classList.remove("open");
+      swapModal.setAttribute("aria-hidden", "true");
+      selectedSwapItem = null;
+    }
+
+    // Eventos de abas
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentTab = btn.dataset.tab;
+        render();
+      });
+    });
+
+    // Eventos de filtros
+    searchInput.addEventListener("input", render);
+    memberFilter.addEventListener("change", render);
+    celebrationFilter.addEventListener("change", render);
+    refreshBtn.addEventListener("click", fetchSchedule);
+
+    // Delegação de cliques nos botões das escalas
+    contentEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+
+      const action = btn.dataset.action;
+      if (action === "confirm") {
+        const key = btn.dataset.key;
+        confirmations[key] = !confirmations[key];
+        saveConfirmations();
+        render();
+      } else if (action === "swap") {
+        const idx = Number(btn.dataset.idx);
+        const item = allItems.find((i) => i.idx === idx);
+        if (item) openSwapModal(item);
+      }
+    });
+
+    // Eventos do modal
+    closeModalBtn.addEventListener("click", closeSwapModal);
+    swapModal.addEventListener("click", (e) => {
+      if (e.target === swapModal) closeSwapModal();
+    });
+
+    sendWhatsappBtn.addEventListener("click", () => {
+      if (!selectedSwapItem) return;
+      const sub = swapSubstitute.value.trim();
+      const reason = swapReason.value.trim();
+
+      const lines = [
+        "*Solicitação de Troca — Escala Pascom*",
+        "",
+        `*Celebração:* ${selectedSwapItem.celebracao}`,
+        `*Data:* ${selectedSwapItem.data} às ${selectedSwapItem.horario}`,
+        `*Local:* ${selectedSwapItem.local}`,
+        `*Integrante:* ${selectedSwapItem.pessoa}`,
+        `*Função:* ${selectedSwapItem.funcao}`
+      ];
+
+      if (sub) lines.push(`*Sugestão de substituto:* ${sub}`);
+      if (reason) lines.push(`*Observação:* ${reason}`);
+      lines.push("", "Alguém consegue cobrir essa escala?");
+
+      const url = `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
+      window.open(url, "_blank", "noopener");
+      closeSwapModal();
+    });
+
+    fetchSchedule();
+  </script>
+</body>
+</html>
