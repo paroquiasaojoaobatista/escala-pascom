@@ -1,5 +1,5 @@
 // =========================================================
-// COLE AQUI O LINK DO SEU APPS SCRIPT (DA PARTE 1)
+// MANTENHA AQUI O LINK DO SEU APPS SCRIPT
 // =========================================================
 const API_URL = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
 
@@ -30,7 +30,7 @@ function calcularPascoa(ano) {
 function aplicarTemaLiturgico() {
   const hoje = new Date();
   const ano = hoje.getFullYear();
-  const mes = hoje.getMonth(); // 0 = Jan, 11 = Dez
+  const mes = hoje.getMonth();
   const dia = hoje.getDate();
 
   const pascoa = calcularPascoa(ano);
@@ -39,28 +39,19 @@ function aplicarTemaLiturgico() {
   let tema = "verde";
   let nomeTempo = "Tempo Comum";
 
-  // Natal (25 Dez a 10 Jan)
   if ((mes === 11 && dia >= 25) || (mes === 0 && dia <= 10)) {
     tema = "dourado";
     nomeTempo = "Tempo do Natal";
-  }
-  // Advento (aprox. 27 Nov a 24 Dez)
-  else if ((mes === 10 && dia >= 27) || (mes === 11 && dia <= 24)) {
+  } else if ((mes === 10 && dia >= 27) || (mes === 11 && dia <= 24)) {
     tema = "roxo";
     nomeTempo = "Tempo do Advento";
-  }
-  // Quaresma (46 dias antes da Páscoa até Quinta-feira Santa)
-  else if (diffPascoa >= -46 && diffPascoa <= -1) {
+  } else if (diffPascoa >= -46 && diffPascoa <= -1) {
     tema = "roxo";
     nomeTempo = "Tempo da Quaresma";
-  }
-  // Pentecostes (49 dias após Páscoa)
-  else if (diffPascoa === 49) {
+  } else if (diffPascoa === 49) {
     tema = "vermelho";
     nomeTempo = "Pentecostes";
-  }
-  // Tempo Pascal (Páscoa até véspera de Pentecostes)
-  else if (diffPascoa >= 0 && diffPascoa < 49) {
+  } else if (diffPascoa >= 0 && diffPascoa < 49) {
     tema = "dourado";
     nomeTempo = "Tempo Pascal";
   }
@@ -83,7 +74,7 @@ function iconeFuncao(funcao) {
   const f = (funcao || "").toLowerCase();
   if (f.includes("foto")) return "📸";
   if (f.includes("transm") || f.includes("live") || f.includes("vídeo") || f.includes("video")) return "🎥";
-  if (f.includes("rede") || f.includes("social") || f.includes("stories")) return "📱";
+  if (f.includes("rede") || f.includes("social") || f.includes("stor") || f.includes("postag") || f.includes("reel")) return "📱";
   if (f.includes("proje") || f.includes("slide") || f.includes("datashow")) return "💻";
   if (f.includes("som") || f.includes("áudio") || f.includes("audio")) return "🎙️";
   return "✨";
@@ -91,11 +82,14 @@ function iconeFuncao(funcao) {
 
 function parseDataHora(dataStr, horaStr) {
   if (!dataStr) return null;
-  const partes = dataStr.split("/");
+  const partes = String(dataStr).trim().split("/");
   if (partes.length !== 3) return null;
-  const [dia, mes, ano] = partes.map(Number);
-  const [h, m] = (horaStr || "00:00").split(":").map(Number);
-  return new Date(ano, mes - 1, dia, h || 0, m || 0);
+  const [dia, mes, anoRaw] = partes.map(Number);
+  const ano = anoRaw < 100 ? anoRaw + 2000 : anoRaw;
+  const matchHora = String(horaStr || "").match(/(\d{1,2})(?:[:hH]\s*(\d{2}))?/);
+  const h = matchHora ? Number(matchHora[1]) : 0;
+  const m = matchHora && matchHora[2] ? Number(matchHora[2]) : 0;
+  return new Date(ano, mes - 1, dia, h, m);
 }
 
 function mesmoAgente(a, b) {
@@ -125,9 +119,9 @@ async function carregarEscala() {
     if (!json.ok) throw new Error(json.error || "Erro ao ler planilha");
 
     escalaData = (json.escala || []).map(item => ({
-  ...item,
-  data: formatarDataBR(item.data)
-}));
+      ...item,
+      data: formatarDataBR(item.data)
+    }));
     preencherSugestoesAgentes();
     renderizarTudo();
   } catch (err) {
@@ -149,7 +143,6 @@ async function enviarAcao(linha, acao, btnEl) {
   }
 
   try {
-    // text/plain evita bloqueio de CORS no Google Apps Script
     const resp = await fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -205,9 +198,10 @@ function renderizarProximaMissao() {
   }
 
   const prox = futuras[0];
+  const localTxt = prox.local ? ` • 📍 ${prox.local}` : "";
   hero.style.display = "block";
-  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${iconeFuncao(prox.funcao)} ${prox.funcao}`;
-  document.getElementById("hero-meta").textContent = `${prox.data} às ${prox.horario} • Status: ${prox.status}`;
+  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${iconeFuncao(prox.funcao)} ${prox.funcao || "PASCOM"}`;
+  document.getElementById("hero-meta").textContent = `${prox.data} às ${prox.horario}${localTxt} • Status: ${prox.status}`;
 
   function atualizarRelogio() {
     const diff = prox.dt - new Date();
@@ -242,7 +236,7 @@ function renderizarSOS() {
         <span class="sos-badge">🆘 VAGA ABERTA • SOS ESCALA</span>
         <div style="font-weight: 700; font-size: 1rem;">${item.celebracao} (${item.data} às ${item.horario})</div>
         <div style="font-size: 0.85rem; color: var(--text-secondary);">
-          ${iconeFuncao(item.funcao)} ${item.funcao} • Era de: ${item.agente || "—"}
+          ${iconeFuncao(item.funcao)} ${item.funcao || "PASCOM"}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
         </div>
       </div>
       <button class="btn btn-assume" onclick="enviarAcao(${item.linha}, 'assumir', this)">
@@ -292,7 +286,8 @@ function renderizarCards() {
             <span class="status-badge status-${item.status}">${item.status}</span>
           </div>
           <h3 class="card-title" style="margin-top: 0.65rem;">${item.celebracao}</h3>
-          <div class="card-funcao">${iconeFuncao(item.funcao)} ${item.funcao}</div>
+          ${item.local ? `<div style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 0.35rem;">📍 ${item.local}</div>` : ""}
+          <div class="card-funcao">${iconeFuncao(item.funcao)} ${item.funcao || "PASCOM"}</div>
         </div>
 
         <div class="card-agente">
@@ -317,7 +312,6 @@ function abrirPassaporte() {
   const minhas = escalaData.filter(i => mesmoAgente(i.agente, agenteAtual));
   const confirmadas = minhas.filter(i => i.status === "CONFIRMADO").length;
 
-  // Descobre função mais frequente
   const contagem = {};
   minhas.forEach(i => {
     if (i.funcao) contagem[i.funcao] = (contagem[i.funcao] || 0) + 1;
@@ -342,7 +336,7 @@ function gerarArteWhatsApp() {
   const canvas = document.getElementById("art-canvas");
   const ctx = canvas.getContext("2d");
 
-  const itens = escalaData.slice(0, 10); // até 10 itens na arte
+  const itens = escalaData.slice(0, 10);
   const W = 1080;
   const H = Math.max(1150, 380 + itens.length * 98);
   canvas.width = W;
@@ -350,15 +344,12 @@ function gerarArteWhatsApp() {
 
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#10b981";
 
-  // Fundo escuro elegante
   ctx.fillStyle = "#090d16";
   ctx.fillRect(0, 0, W, H);
 
-  // Faixa superior com a cor litúrgica
   ctx.fillStyle = accent;
   ctx.fillRect(0, 0, W, 18);
 
-  // Cabeçalho
   ctx.fillStyle = accent;
   ctx.font = "bold 28px Inter, sans-serif";
   ctx.fillText("PASCOM • PARÓQUIA SÃO JOÃO BATISTA", 70, 95);
@@ -371,7 +362,6 @@ function gerarArteWhatsApp() {
   ctx.font = "500 26px Inter, sans-serif";
   ctx.fillText(document.getElementById("liturgia-label").textContent, 70, 210);
 
-  // Linhas da escala
   let y = 275;
   itens.forEach(item => {
     ctx.fillStyle = "#121826";
@@ -382,17 +372,17 @@ function gerarArteWhatsApp() {
 
     ctx.fillStyle = "#f8fafc";
     ctx.font = "bold 26px Inter, sans-serif";
-    ctx.fillText(`${item.data} • ${item.horario} — ${item.celebracao}`, 90, y + 34);
+    const localStr = item.local ? ` (${item.local})` : "";
+    ctx.fillText(`${item.data} • ${item.horario} — ${item.celebracao}${localStr}`, 90, y + 34);
 
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "500 23px Inter, sans-serif";
     const statusTxt = item.status === "SOS" ? "🆘 VAGA ABERTA" : item.agente;
-    ctx.fillText(`${item.funcao}: ${statusTxt}`, 90, y + 66);
+    ctx.fillText(`${item.funcao || "PASCOM"}: ${statusTxt}`, 90, y + 66);
 
     y += 98;
   });
 
-  // Rodapé
   ctx.fillStyle = "#64748b";
   ctx.font = "500 22px Inter, sans-serif";
   ctx.fillText("Portal Exclusivo PASCOM SJB • Servir com alegria na comunicação", 70, H - 45);
