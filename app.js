@@ -1,5 +1,5 @@
 // =========================================================
-// COLE AQUI O LINK "/exec" DO APPS SCRIPT ATUALIZADO
+// COLE AQUI O SEU LINK "/exec" ATUAL DO APPS SCRIPT
 // =========================================================
 const API_URL = "https://script.google.com/macros/s/AKfycbyBagdML7RZdx7lSzp3dtlpH0RLEHD1dzmQiOXD-SwnGLO1X8vn4YzD1H9sfQOpG4M2/exec";
 
@@ -71,14 +71,50 @@ function mostrarToast(msg) {
   setTimeout(() => toast.classList.remove("show"), 3000);
 }
 
+function formatarNomeFuncao(texto) {
+  const limpo = String(texto || "").trim();
+  if (!limpo) return "";
+  if (limpo.toUpperCase() === "PASCOM") return "PASCOM";
+  return limpo.charAt(0).toUpperCase() + limpo.slice(1).toLowerCase();
+}
+
+function separarFuncoes(funcaoStr) {
+  const partes = String(funcaoStr || "")
+    .split(/[,;/+|]+|\s+e\s+/i)
+    .map(formatarNomeFuncao)
+    .filter(Boolean);
+  return partes.length ? partes : ["PASCOM"];
+}
+
 function iconeFuncao(funcao) {
   const f = (funcao || "").toLowerCase();
   if (f.includes("foto")) return "📸";
   if (f.includes("transm") || f.includes("live") || f.includes("vídeo") || f.includes("video")) return "🎥";
-  if (f.includes("rede") || f.includes("social") || f.includes("stor") || f.includes("postag") || f.includes("reel")) return "📱";
+  if (f.includes("reel")) return "🎬";
+  if (f.includes("stor")) return "📱";
+  if (f.includes("postag") || f.includes("rede") || f.includes("social")) return "📝";
   if (f.includes("proje") || f.includes("slide") || f.includes("datashow")) return "💻";
   if (f.includes("som") || f.includes("áudio") || f.includes("audio")) return "🎙️";
   return "✨";
+}
+
+function renderizarChipsFuncoes(funcaoStr) {
+  const lista = separarFuncoes(funcaoStr);
+  return `
+    <div class="card-funcao" style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.35rem;">
+      ${lista.map(f => `
+        <span style="display:inline-flex; align-items:center; gap:0.3rem; padding:0.22rem 0.6rem; border-radius:999px; font-size:0.78rem; font-weight:600; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary, #f8fafc);">
+          ${iconeFuncao(f)} ${f}
+        </span>
+      `).join("")}
+    </div>
+  `;
+}
+
+function formatarFuncoesTexto(funcaoStr) {
+  return separarFuncoes(funcaoStr)
+    .map(f => `${iconeFuncao(f)} ${f}`)
+    .join(" • ");
 }
 
 function parseDataHora(dataStr, horaStr) {
@@ -91,6 +127,18 @@ function parseDataHora(dataStr, horaStr) {
   const h = matchHora ? Number(matchHora[1]) : 0;
   const m = matchHora && matchHora[2] ? Number(matchHora[2]) : 0;
   return new Date(ano, mes - 1, dia, h, m);
+}
+
+function ehFuturaOuHoje(item) {
+  const dt = parseDataHora(item.data, "23:59");
+  if (!dt) return true;
+  const inicioHoje = new Date();
+  inicioHoje.setHours(0, 0, 0, 0);
+  return dt >= inicioHoje;
+}
+
+function obterEscalaAtiva() {
+  return escalaData.filter(ehFuturaOuHoje);
 }
 
 function mesmoAgente(a, b) {
@@ -239,7 +287,7 @@ function renderizarProximaMissao() {
   const prox = futuras[0];
   const localTxt = prox.local ? ` • 📍 ${prox.local}` : "";
   hero.style.display = "block";
-  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${iconeFuncao(prox.funcao)} ${prox.funcao}`;
+  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${formatarFuncoesTexto(prox.funcao)}`;
   document.getElementById("hero-meta").textContent = `${prox.data} às ${prox.horario}${localTxt} • Status: ${prox.status}`;
 
   function atualizarRelogio() {
@@ -260,7 +308,7 @@ function renderizarProximaMissao() {
 
 function renderizarSOS() {
   const sec = document.getElementById("sos-section");
-  const vagas = escalaData.filter(item => item.status === "SOS");
+  const vagas = obterEscalaAtiva().filter(item => item.status === "SOS");
 
   if (vagas.length === 0) {
     sec.style.display = "none";
@@ -275,7 +323,7 @@ function renderizarSOS() {
         <span class="sos-badge">🆘 VAGA ABERTA • SOS ESCALA</span>
         <div style="font-weight: 700; font-size: 1rem;">${item.celebracao} (${item.data} às ${item.horario})</div>
         <div style="font-size: 0.85rem; color: var(--text-secondary);">
-          ${iconeFuncao(item.funcao)} ${item.funcao}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
+          ${formatarFuncoesTexto(item.funcao)}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
         </div>
       </div>
       <button class="btn btn-assume" onclick="enviarAcao(${item.linha}, 'assumir', this)">
@@ -287,7 +335,7 @@ function renderizarSOS() {
 
 function renderizarCards() {
   const grid = document.getElementById("escala-grid");
-  let lista = escalaData;
+  let lista = obterEscalaAtiva();
 
   if (filtroAtual === "minhas") {
     if (!agenteAtual) {
@@ -300,7 +348,7 @@ function renderizarCards() {
   }
 
   if (lista.length === 0) {
-    grid.innerHTML = `<div class="empty-state">Nenhuma escala encontrada neste filtro.</div>`;
+    grid.innerHTML = `<div class="empty-state">Nenhuma escala futura encontrada neste filtro.</div>`;
     return;
   }
 
@@ -326,7 +374,7 @@ function renderizarCards() {
           </div>
           <h3 class="card-title" style="margin-top: 0.65rem;">${item.celebracao}</h3>
           ${item.local ? `<div style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 0.35rem;">📍 ${item.local}</div>` : ""}
-          <div class="card-funcao">${iconeFuncao(item.funcao)} ${item.funcao}</div>
+          ${renderizarChipsFuncoes(item.funcao)}
         </div>
 
         <div class="card-agente">
@@ -346,14 +394,18 @@ function renderizarTudo() {
   renderizarCards();
 }
 
-// --- 5. PASSAPORTE DO AGENTE ---
+// --- 5. PASSAPORTE DO AGENTE (CONTA TODO O HISTÓRICO) ---
 function abrirPassaporte() {
   const minhas = escalaData.filter(i => mesmoAgente(i.agente, agenteAtual));
   const confirmadas = minhas.filter(i => i.status === "CONFIRMADO").length;
 
   const contagem = {};
   minhas.forEach(i => {
-    if (i.funcao && i.funcao !== "PASCOM") contagem[i.funcao] = (contagem[i.funcao] || 0) + 1;
+    separarFuncoes(i.funcao).forEach(f => {
+      if (f && f !== "PASCOM") {
+        contagem[f] = (contagem[f] || 0) + 1;
+      }
+    });
   });
   const principal = Object.entries(contagem).sort((a, b) => b[1] - a[1])[0];
 
@@ -362,7 +414,7 @@ function abrirPassaporte() {
   else if (confirmadas >= 3) selo = "🔥 Comunicador Ativo";
 
   document.getElementById("passport-name").textContent = agenteAtual;
-  document.getElementById("passport-funcao").textContent = `Função principal: ${principal ? principal[0] : "—"}`;
+  document.getElementById("passport-funcao").textContent = `Função principal: ${principal ? `${iconeFuncao(principal[0])} ${principal[0]}` : "—"}`;
   document.getElementById("passport-rank").textContent = selo;
   document.getElementById("stat-total").textContent = minhas.length;
   document.getElementById("stat-confirmadas").textContent = confirmadas;
@@ -375,7 +427,7 @@ function gerarArteWhatsApp() {
   const canvas = document.getElementById("art-canvas");
   const ctx = canvas.getContext("2d");
 
-  const itens = escalaData.slice(0, 10);
+  const itens = obterEscalaAtiva().slice(0, 10);
   const W = 1080;
   const H = Math.max(1150, 380 + itens.length * 98);
   canvas.width = W;
@@ -417,7 +469,8 @@ function gerarArteWhatsApp() {
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "500 23px Inter, sans-serif";
     const statusTxt = item.status === "SOS" ? "🆘 VAGA ABERTA" : item.agente;
-    ctx.fillText(`${item.funcao}: ${statusTxt}`, 90, y + 66);
+    const funcoesStr = separarFuncoes(item.funcao).join(" • ");
+    ctx.fillText(`${funcoesStr}: ${statusTxt}`, 90, y + 66);
 
     y += 98;
   });
