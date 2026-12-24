@@ -1,11 +1,7 @@
 // =========================================================
-// 1. COLE AQUI O SEU LINK ATUAL DO APPS SCRIPT
+// COLE AQUI O LINK "/exec" DA NOVA VERSÃO DO APPS SCRIPT
 // =========================================================
 const API_URL = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
-
-// 2. OPCIONAL: WhatsApp da coordenação só com números (DDI + DDD + número)
-// Se deixar vazio "", o WhatsApp abre livre para escolher o grupo da PASCOM
-const WHATSAPP_COORD = "+55 61 99243-8166";
 
 let escalaData = [];
 let filtroAtual = "todas";
@@ -112,7 +108,6 @@ function formatarDataBR(dataStr) {
   return texto;
 }
 
-// Corrige automaticamente as colunas mesmo sem atualizar o Apps Script hoje
 function normalizarItem(item) {
   const data = formatarDataBR(item.data);
 
@@ -121,6 +116,7 @@ function normalizarItem(item) {
     return {
       ...item,
       data,
+      funcao: String(item.funcao || "").trim() || "PASCOM",
       status: String(item.status || "PENDENTE").trim().toUpperCase()
     };
   }
@@ -131,36 +127,14 @@ function normalizarItem(item) {
   const upperF = colunaF.toUpperCase();
   const ehStatusAntigo = upperF === "CONFIRMADO" || upperF === "SOS" || upperF === "PENDENTE";
 
-  const chaveLocal = `pascom_st_${item.linha}_${data}_${item.agente}`;
-  const statusSalvo = localStorage.getItem(chaveLocal);
-
   return {
     ...item,
     data,
     local,
     celebracao,
     funcao: ehStatusAntigo ? "PASCOM" : (colunaF || "PASCOM"),
-    status: ehStatusAntigo ? upperF : (statusSalvo || "PENDENTE"),
-    _chaveLocal: chaveLocal
+    status: ehStatusAntigo ? upperF : "PENDENTE"
   };
-}
-
-function abrirWhatsAppSubstituicao(item) {
-  const linhas = [
-    "*🆘 Solicitação de Substituição — PASCOM*",
-    "",
-    `*Celebração:* ${item.celebracao}`,
-    `*Data:* ${item.data} às ${item.horario}`,
-    item.local ? `*Local:* ${item.local}` : "",
-    `*Função:* ${item.funcao}`,
-    `*Agente:* ${item.agente || agenteAtual}`,
-    "",
-    "Alguém consegue cobrir essa escala?"
-  ].filter(Boolean);
-
-  const fone = String(WHATSAPP_COORD || "").replace(/\D/g, "");
-  const base = fone ? `https://wa.me/${fone}` : "https://wa.me/";
-  window.open(`${base}?text=${encodeURIComponent(linhas.join("\n"))}`, "_blank", "noopener");
 }
 
 // --- 3. COMUNICAÇÃO COM A PLANILHA ---
@@ -191,22 +165,9 @@ async function enviarAcao(linha, acao, btnEl) {
     return;
   }
 
-  const item = escalaData.find(i => i.linha === linha);
-
-  // Modo seguro imediato: evita sobrescrever a coluna "funcao" na planilha atual
-  if (!apiComColunaLocal && item) {
-    if (acao === "confirmar") {
-      item.status = "CONFIRMADO";
-      if (item._chaveLocal) localStorage.setItem(item._chaveLocal, "CONFIRMADO");
-      mostrarToast("✅ Presença confirmada!");
-      renderizarTudo();
-      return;
-    }
-    if (acao === "sos") {
-      abrirWhatsAppSubstituicao(item);
-      mostrarToast("📲 Abrindo pedido de substituição no WhatsApp...");
-      return;
-    }
+  if (!apiComColunaLocal) {
+    mostrarToast("⚠️ Publique a nova versão do Apps Script antes de salvar.");
+    return;
   }
 
   if (btnEl) {
@@ -225,7 +186,7 @@ async function enviarAcao(linha, acao, btnEl) {
     if (!json.ok) throw new Error(json.error || "Falha ao salvar");
 
     if (acao === "confirmar") mostrarToast("✅ Presença confirmada!");
-    if (acao === "sos") mostrarToast("🆘 Pedido de substituição publicado!");
+    if (acao === "sos") mostrarToast("🆘 Vaga aberta em SOS!");
     if (acao === "assumir") mostrarToast("🙌 Missão assumida com sucesso!");
 
     await carregarEscala();
