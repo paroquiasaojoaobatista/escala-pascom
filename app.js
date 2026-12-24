@@ -1,12 +1,17 @@
 // =========================================================
-// MANTENHA AQUI O LINK DO SEU APPS SCRIPT
+// 1. COLE AQUI O SEU LINK ATUAL DO APPS SCRIPT
 // =========================================================
-const API_URL = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
+const API_URL = "";
+
+// 2. OPCIONAL: WhatsApp da coordenação só com números (DDI + DDD + número)
+// Se deixar vazio "", o WhatsApp abre livre para escolher o grupo da PASCOM
+const WHATSAPP_COORD = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
 
 let escalaData = [];
 let filtroAtual = "todas";
 let agenteAtual = localStorage.getItem("pascom_sjb_agente") || "";
 let countdownTimer = null;
+let apiComColunaLocal = false;
 
 // --- 1. TEMA LITÚRGICO DINÂMICO ---
 function calcularPascoa(ano) {
@@ -107,6 +112,57 @@ function formatarDataBR(dataStr) {
   return texto;
 }
 
+// Corrige automaticamente as colunas mesmo sem atualizar o Apps Script hoje
+function normalizarItem(item) {
+  const data = formatarDataBR(item.data);
+
+  if (item.local !== undefined) {
+    apiComColunaLocal = true;
+    return {
+      ...item,
+      data,
+      status: String(item.status || "PENDENTE").trim().toUpperCase()
+    };
+  }
+
+  const local = String(item.celebracao || "").trim();
+  const celebracao = String(item.funcao || "").trim();
+  const colunaF = String(item.status || "").trim();
+  const upperF = colunaF.toUpperCase();
+  const ehStatusAntigo = upperF === "CONFIRMADO" || upperF === "SOS" || upperF === "PENDENTE";
+
+  const chaveLocal = `pascom_st_${item.linha}_${data}_${item.agente}`;
+  const statusSalvo = localStorage.getItem(chaveLocal);
+
+  return {
+    ...item,
+    data,
+    local,
+    celebracao,
+    funcao: ehStatusAntigo ? "PASCOM" : (colunaF || "PASCOM"),
+    status: ehStatusAntigo ? upperF : (statusSalvo || "PENDENTE"),
+    _chaveLocal: chaveLocal
+  };
+}
+
+function abrirWhatsAppSubstituicao(item) {
+  const linhas = [
+    "*🆘 Solicitação de Substituição — PASCOM*",
+    "",
+    `*Celebração:* ${item.celebracao}`,
+    `*Data:* ${item.data} às ${item.horario}`,
+    item.local ? `*Local:* ${item.local}` : "",
+    `*Função:* ${item.funcao}`,
+    `*Agente:* ${item.agente || agenteAtual}`,
+    "",
+    "Alguém consegue cobrir essa escala?"
+  ].filter(Boolean);
+
+  const fone = String(WHATSAPP_COORD || "").replace(/\D/g, "");
+  const base = fone ? `https://wa.me/${fone}` : "https://wa.me/";
+  window.open(`${base}?text=${encodeURIComponent(linhas.join("\n"))}`, "_blank", "noopener");
+}
+
 // --- 3. COMUNICAÇÃO COM A PLANILHA ---
 async function carregarEscala() {
   const grid = document.getElementById("escala-grid");
@@ -118,10 +174,8 @@ async function carregarEscala() {
 
     if (!json.ok) throw new Error(json.error || "Erro ao ler planilha");
 
-    escalaData = (json.escala || []).map(item => ({
-      ...item,
-      data: formatarDataBR(item.data)
-    }));
+    apiComColunaLocal = false;
+    escalaData = (json.escala || []).map(normalizarItem);
     preencherSugestoesAgentes();
     renderizarTudo();
   } catch (err) {
@@ -135,6 +189,24 @@ async function enviarAcao(linha, acao, btnEl) {
     abrirModal("modal-login");
     mostrarToast("Informe seu nome primeiro.");
     return;
+  }
+
+  const item = escalaData.find(i => i.linha === linha);
+
+  // Modo seguro imediato: evita sobrescrever a coluna "funcao" na planilha atual
+  if (!apiComColunaLocal && item) {
+    if (acao === "confirmar") {
+      item.status = "CONFIRMADO";
+      if (item._chaveLocal) localStorage.setItem(item._chaveLocal, "CONFIRMADO");
+      mostrarToast("✅ Presença confirmada!");
+      renderizarTudo();
+      return;
+    }
+    if (acao === "sos") {
+      abrirWhatsAppSubstituicao(item);
+      mostrarToast("📲 Abrindo pedido de substituição no WhatsApp...");
+      return;
+    }
   }
 
   if (btnEl) {
@@ -200,7 +272,7 @@ function renderizarProximaMissao() {
   const prox = futuras[0];
   const localTxt = prox.local ? ` • 📍 ${prox.local}` : "";
   hero.style.display = "block";
-  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${iconeFuncao(prox.funcao)} ${prox.funcao || "PASCOM"}`;
+  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${iconeFuncao(prox.funcao)} ${prox.funcao}`;
   document.getElementById("hero-meta").textContent = `${prox.data} às ${prox.horario}${localTxt} • Status: ${prox.status}`;
 
   function atualizarRelogio() {
@@ -236,7 +308,7 @@ function renderizarSOS() {
         <span class="sos-badge">🆘 VAGA ABERTA • SOS ESCALA</span>
         <div style="font-weight: 700; font-size: 1rem;">${item.celebracao} (${item.data} às ${item.horario})</div>
         <div style="font-size: 0.85rem; color: var(--text-secondary);">
-          ${iconeFuncao(item.funcao)} ${item.funcao || "PASCOM"}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
+          ${iconeFuncao(item.funcao)} ${item.funcao}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
         </div>
       </div>
       <button class="btn btn-assume" onclick="enviarAcao(${item.linha}, 'assumir', this)">
@@ -287,7 +359,7 @@ function renderizarCards() {
           </div>
           <h3 class="card-title" style="margin-top: 0.65rem;">${item.celebracao}</h3>
           ${item.local ? `<div style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 0.35rem;">📍 ${item.local}</div>` : ""}
-          <div class="card-funcao">${iconeFuncao(item.funcao)} ${item.funcao || "PASCOM"}</div>
+          <div class="card-funcao">${iconeFuncao(item.funcao)} ${item.funcao}</div>
         </div>
 
         <div class="card-agente">
@@ -314,7 +386,7 @@ function abrirPassaporte() {
 
   const contagem = {};
   minhas.forEach(i => {
-    if (i.funcao) contagem[i.funcao] = (contagem[i.funcao] || 0) + 1;
+    if (i.funcao && i.funcao !== "PASCOM") contagem[i.funcao] = (contagem[i.funcao] || 0) + 1;
   });
   const principal = Object.entries(contagem).sort((a, b) => b[1] - a[1])[0];
 
@@ -378,7 +450,7 @@ function gerarArteWhatsApp() {
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "500 23px Inter, sans-serif";
     const statusTxt = item.status === "SOS" ? "🆘 VAGA ABERTA" : item.agente;
-    ctx.fillText(`${item.funcao || "PASCOM"}: ${statusTxt}`, 90, y + 66);
+    ctx.fillText(`${item.funcao}: ${statusTxt}`, 90, y + 66);
 
     y += 98;
   });
