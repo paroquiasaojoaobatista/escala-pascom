@@ -1,7 +1,7 @@
 // =========================================================
 // COLE AQUI O LINK DO SEU APPS SCRIPT (DA PARTE 1)
 // =========================================================
-const API_URL = "https://script.google.com/macros/s/AKfycbzCZZnTOTcGrxIA6izzxF0rdx_kg0idaoh6iYQ4HfYC5PtHMHw0ehd8kVvTazdAZsgT/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
 
 let escalaData = [];
 let filtroAtual = "todas";
@@ -100,6 +100,19 @@ function parseDataHora(dataStr, horaStr) {
 
 function mesmoAgente(a, b) {
   return (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+}
+
+function formatarDataBR(dataStr) {
+  if (!dataStr) return "";
+  const texto = String(dataStr).trim();
+  // Se já estiver no formato 24/12/2026, mantém igual
+  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(texto)) return texto;
+  // Se vier em inglês (Thu Dec 24 2026...), converte para dd/mm/aaaa
+  const dt = new Date(texto);
+  if (!isNaN(dt.getTime())) {
+    return dt.toLocaleDateString("pt-BR");
+  }
+  return texto;
 }
 
 // --- 3. COMUNICAÇÃO COM A PLANILHA ---
