@@ -105,9 +105,7 @@ function mesmoAgente(a, b) {
 function formatarDataBR(dataStr) {
   if (!dataStr) return "";
   const texto = String(dataStr).trim();
-  // Se já estiver no formato 24/12/2026, mantém igual
   if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(texto)) return texto;
-  // Se vier em inglês (Thu Dec 24 2026...), converte para dd/mm/aaaa
   const dt = new Date(texto);
   if (!isNaN(dt.getTime())) {
     return dt.toLocaleDateString("pt-BR");
@@ -126,7 +124,10 @@ async function carregarEscala() {
 
     if (!json.ok) throw new Error(json.error || "Erro ao ler planilha");
 
-    escalaData = json.escala || [];
+    escalaData = (json.escala || []).map(item => ({
+  ...item,
+  data: formatarDataBR(item.data)
+}));
     preencherSugestoesAgentes();
     renderizarTudo();
   } catch (err) {
