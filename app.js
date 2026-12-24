@@ -1,11 +1,11 @@
 // =========================================================
 // 1. COLE AQUI O SEU LINK ATUAL DO APPS SCRIPT
 // =========================================================
-const API_URL = "";
+const API_URL = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
 
 // 2. OPCIONAL: WhatsApp da coordenação só com números (DDI + DDD + número)
 // Se deixar vazio "", o WhatsApp abre livre para escolher o grupo da PASCOM
-const WHATSAPP_COORD = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
+const WHATSAPP_COORD = "+55 61 99243-8166";
 
 let escalaData = [];
 let filtroAtual = "todas";
