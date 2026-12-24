@@ -1,7 +1,7 @@
 // =========================================================
 // COLE AQUI O LINK "/exec" DO APPS SCRIPT ATUALIZADO
 // =========================================================
-const API_URL = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbyBagdML7RZdx7lSzp3dtlpH0RLEHD1dzmQiOXD-SwnGLO1X8vn4YzD1H9sfQOpG4M2/exec";
 
 let escalaData = [];
 let filtroAtual = "todas";
