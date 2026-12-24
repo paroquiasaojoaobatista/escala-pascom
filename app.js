@@ -1,5 +1,5 @@
 // =========================================================
-// COLE AQUI O LINK "/exec" DA NOVA VERSÃO DO APPS SCRIPT
+// COLE AQUI O LINK "/exec" DO APPS SCRIPT ATUALIZADO
 // =========================================================
 const API_URL = "https://script.google.com/macros/s/AKfycbzIHg5Rajn8oh2wMlLk9MMxeZPYFWn_mfp7c6-nP8FRQTwrZGyoOTqV-ttMPpsrz736/exec";
 
@@ -142,8 +142,14 @@ async function carregarEscala() {
   const grid = document.getElementById("escala-grid");
   grid.innerHTML = `<div class="empty-state">Atualizando escala da PASCOM...</div>`;
 
+  if (!API_URL) {
+    grid.innerHTML = `<div class="empty-state">Cole o link do Apps Script na variável <strong>API_URL</strong> no arquivo <code>app.js</code>.</div>`;
+    return;
+  }
+
   try {
-    const resp = await fetch(API_URL);
+    const sep = API_URL.includes("?") ? "&" : "?";
+    const resp = await fetch(`${API_URL}${sep}t=${Date.now()}`);
     const json = await resp.json();
 
     if (!json.ok) throw new Error(json.error || "Erro ao ler planilha");
@@ -166,7 +172,7 @@ async function enviarAcao(linha, acao, btnEl) {
   }
 
   if (!apiComColunaLocal) {
-    mostrarToast("⚠️ Publique a nova versão do Apps Script antes de salvar.");
+    mostrarToast("⚠️ Publique a nova versão do Apps Script e atualize o link API_URL.");
     return;
   }
 
