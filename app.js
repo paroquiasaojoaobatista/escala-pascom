@@ -113,23 +113,14 @@ function iconeFuncao(funcao) {
   return "✨";
 }
 
-function renderizarChipsFuncoes(funcaoStr) {
-  const lista = separarFuncoes(funcaoStr);
+function renderizarChipFuncao(funcao) {
   return `
     <div class="card-funcao" style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.35rem;">
-      ${lista.map(f => `
-        <span style="display:inline-flex; align-items:center; gap:0.3rem; padding:0.22rem 0.6rem; border-radius:999px; font-size:0.78rem; font-weight:600; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary, #f8fafc);">
-          ${iconeFuncao(f)} ${f}
-        </span>
-      `).join("")}
+      <span style="display:inline-flex; align-items:center; gap:0.3rem; padding:0.22rem 0.6rem; border-radius:999px; font-size:0.78rem; font-weight:600; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary, #f8fafc);">
+        ${iconeFuncao(funcao)} ${funcao}
+      </span>
     </div>
   `;
-}
-
-function formatarFuncoesTexto(funcaoStr) {
-  return separarFuncoes(funcaoStr)
-    .map(f => `${iconeFuncao(f)} ${f}`)
-    .join(" • ");
 }
 
 function parseDataHora(dataStr, horaStr) {
@@ -160,10 +151,10 @@ function obterEscalaAtiva() {
     .sort((a, b) => {
       const da = parseDataHora(a.data, a.horario);
       const db = parseDataHora(b.data, b.horario);
-      if (!da && !db) return a.linha - b.linha;
+      if (!da && !db) return a.linha - b.linha || (a.subIndice || 0) - (b.subIndice || 0);
       if (!da) return 1;
       if (!db) return -1;
-      return da - db || a.linha - b.linha;
+      return da - db || a.linha - b.linha || (a.subIndice || 0) - (b.subIndice || 0);
     });
 }
 
@@ -211,6 +202,22 @@ function normalizarItem(item) {
   };
 }
 
+function expandirItensPorFuncao(lista) {
+  const resultado = [];
+  lista.forEach(raw => {
+    const item = normalizarItem(raw);
+    const funcoes = separarFuncoes(item.funcao);
+    funcoes.forEach((f, idx) => {
+      resultado.push({
+        ...item,
+        funcao: f,
+        subIndice: idx
+      });
+    });
+  });
+  return resultado;
+}
+
 function truncarTextoCanvas(ctx, texto, maxLargura) {
   if (ctx.measureText(texto).width <= maxLargura) return texto;
   let cortado = texto;
@@ -238,7 +245,7 @@ async function carregarEscala() {
     if (!json.ok) throw new Error(json.error || "Erro ao ler planilha");
 
     apiComColunaLocal = false;
-    escalaData = (json.escala || []).map(normalizarItem);
+    escalaData = expandirItensPorFuncao(json.escala || []);
     preencherSugestoesAgentes();
     renderizarTudo();
   } catch (err) {
@@ -321,7 +328,7 @@ function renderizarProximaMissao() {
     .filter(item => mesmoAgente(item.agente, agenteAtual) && item.status !== "SOS")
     .map(item => ({ ...item, dt: parseDataHora(item.data, item.horario) }))
     .filter(item => item.dt && item.dt > agora)
-    .sort((a, b) => a.dt - b.dt);
+    .sort((a, b) => a.dt - b.dt || a.linha - b.linha || (a.subIndice || 0) - (b.subIndice || 0));
 
   if (futuras.length === 0) {
     hero.style.display = "none";
@@ -329,9 +336,17 @@ function renderizarProximaMissao() {
   }
 
   const prox = futuras[0];
+  const funcoesMesmaMissa = [
+    ...new Set(
+      futuras
+        .filter(i => i.data === prox.data && i.horario === prox.horario && i.celebracao === prox.celebracao)
+        .map(i => `${iconeFuncao(i.funcao)} ${i.funcao}`)
+    )
+  ].join(" • ");
+
   const localTxt = prox.local ? ` • 📍 ${prox.local}` : "";
   hero.style.display = "block";
-  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${formatarFuncoesTexto(prox.funcao)}`;
+  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${funcoesMesmaMissa}`;
   document.getElementById("hero-meta").textContent = `${prox.data} às ${prox.horario}${localTxt} • Status: ${prox.status}`;
 
   function atualizarRelogio() {
@@ -367,7 +382,7 @@ function renderizarSOS() {
         <span class="sos-badge">🆘 VAGA ABERTA • SOS ESCALA</span>
         <div style="font-weight: 700; font-size: 1rem;">${item.celebracao} (${item.data} às ${item.horario})</div>
         <div style="font-size: 0.85rem; color: var(--text-secondary);">
-          ${formatarFuncoesTexto(item.funcao)}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
+          ${iconeFuncao(item.funcao)} ${item.funcao}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
         </div>
       </div>
       <button class="btn btn-assume" onclick="enviarAcao(${item.linha}, 'assumir', this)">
@@ -389,7 +404,7 @@ function renderizarFiltroFuncoes() {
   }
 
   const ativas = obterEscalaAtiva();
-  const funcoes = [...new Set(ativas.flatMap(i => separarFuncoes(i.funcao)))]
+  const funcoes = [...new Set(ativas.map(i => i.funcao))]
     .filter(f => f && f !== "PASCOM")
     .sort((a, b) => a.localeCompare(b, "pt-BR"));
 
@@ -447,7 +462,7 @@ function renderizarCards() {
   }
 
   if (filtroFuncaoAtual !== "todas") {
-    lista = lista.filter(i => separarFuncoes(i.funcao).includes(filtroFuncaoAtual));
+    lista = lista.filter(i => i.funcao === filtroFuncaoAtual);
   }
 
   if (lista.length === 0) {
@@ -457,205 +472,4 @@ function renderizarCards() {
 
   grid.innerHTML = lista.map(item => {
     const ehMinha = agenteAtual && mesmoAgente(item.agente, agenteAtual);
-    let botoes = "";
-
-    if (item.status === "SOS") {
-      botoes = `<button class="btn btn-assume" onclick="enviarAcao(${item.linha}, 'assumir', this)">🙋‍♂️ Assumir missão</button>`;
-    } else if (ehMinha) {
-      if (item.status !== "CONFIRMADO") {
-        botoes += `<button class="btn btn-primary" onclick="enviarAcao(${item.linha}, 'confirmar', this)">✅ Confirmar</button>`;
-      }
-      botoes += `<button class="btn btn-sos" onclick="enviarAcao(${item.linha}, 'sos', this)">🆘 Substituição</button>`;
-    }
-
-    return `
-      <article class="card ${ehMinha ? "is-mine" : ""}">
-        <div>
-          <div class="card-top">
-            <span class="date-chip">📅 ${item.data} • ${item.horario}</span>
-            <span class="status-badge status-${item.status}">${item.status}</span>
-          </div>
-          <h3 class="card-title" style="margin-top: 0.65rem;">${item.celebracao}</h3>
-          ${item.local ? `<div style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 0.35rem;">📍 ${item.local}</div>` : ""}
-          ${renderizarChipsFuncoes(item.funcao)}
-        </div>
-
-        <div class="card-agente">
-          <strong>Agente:</strong> ${item.agente || "A definir"}
-        </div>
-
-        ${botoes ? `<div class="card-actions">${botoes}</div>` : ""}
-      </article>
-    `;
-  }).join("");
-}
-
-function renderizarTudo() {
-  atualizarBotaoUsuario();
-  renderizarProximaMissao();
-  renderizarSOS();
-  renderizarFiltroFuncoes();
-  renderizarCards();
-}
-
-// --- 5. PASSAPORTE DO AGENTE (CONTA TODO O HISTÓRICO) ---
-function abrirPassaporte() {
-  const minhas = escalaData.filter(i => mesmoAgente(i.agente, agenteAtual));
-  const confirmadas = minhas.filter(i => i.status === "CONFIRMADO").length;
-
-  const contagem = {};
-  minhas.forEach(i => {
-    separarFuncoes(i.funcao).forEach(f => {
-      if (f && f !== "PASCOM") {
-        contagem[f] = (contagem[f] || 0) + 1;
-      }
-    });
-  });
-  const principal = Object.entries(contagem).sort((a, b) => b[1] - a[1])[0];
-
-  let selo = "🌱 Agente em Missão";
-  if (confirmadas >= 8) selo = "⭐ Pilar da PASCOM";
-  else if (confirmadas >= 3) selo = "🔥 Comunicador Ativo";
-
-  document.getElementById("passport-name").textContent = agenteAtual;
-  document.getElementById("passport-funcao").textContent = `Função principal: ${principal ? `${iconeFuncao(principal[0])} ${principal[0]}` : "—"}`;
-  document.getElementById("passport-rank").textContent = selo;
-  document.getElementById("stat-total").textContent = minhas.length;
-  document.getElementById("stat-confirmadas").textContent = confirmadas;
-
-  abrirModal("modal-passaporte");
-}
-
-// --- 6. GERADOR DE ARTE DA ESCALA (PNG PARA WHATSAPP) ---
-function gerarArteWhatsApp() {
-  const itens = obterEscalaAtiva().slice(0, 10);
-  if (itens.length === 0) {
-    mostrarToast("Não há escalas futuras para gerar a arte.");
-    return;
-  }
-
-  const canvas = document.getElementById("art-canvas");
-  const ctx = canvas.getContext("2d");
-
-  const W = 1080;
-  const H = Math.max(1150, 380 + itens.length * 98);
-  canvas.width = W;
-  canvas.height = H;
-
-  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#10b981";
-
-  ctx.fillStyle = "#090d16";
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.fillStyle = accent;
-  ctx.fillRect(0, 0, W, 18);
-
-  ctx.fillStyle = accent;
-  ctx.font = "bold 28px Inter, sans-serif";
-  ctx.fillText("PASCOM • PARÓQUIA SÃO JOÃO BATISTA", 70, 95);
-
-  ctx.fillStyle = "#f8fafc";
-  ctx.font = "800 54px Inter, sans-serif";
-  ctx.fillText("ESCALA DE SERVIÇO", 70, 165);
-
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "500 26px Inter, sans-serif";
-  ctx.fillText(document.getElementById("liturgia-label").textContent, 70, 210);
-
-  let y = 275;
-  itens.forEach(item => {
-    ctx.fillStyle = "#121826";
-    ctx.fillRect(60, y, W - 120, 82);
-
-    ctx.fillStyle = accent;
-    ctx.fillRect(60, y, 8, 82);
-
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 25px Inter, sans-serif";
-    const localStr = item.local ? ` (${item.local})` : "";
-    const tituloLinha = truncarTextoCanvas(
-      ctx,
-      `${item.data} • ${item.horario} — ${item.celebracao}${localStr}`,
-      W - 180
-    );
-    ctx.fillText(tituloLinha, 90, y + 34);
-
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "500 22px Inter, sans-serif";
-    const statusTxt = item.status === "SOS" ? "🆘 VAGA ABERTA" : item.agente;
-    const funcoesStr = separarFuncoes(item.funcao).join(" • ");
-    const subLinha = truncarTextoCanvas(ctx, `${funcoesStr}: ${statusTxt}`, W - 180);
-    ctx.fillText(subLinha, 90, y + 66);
-
-    y += 98;
-  });
-
-  ctx.fillStyle = "#64748b";
-  ctx.font = "500 22px Inter, sans-serif";
-  ctx.fillText("Portal Exclusivo PASCOM SJB • Servir com alegria na comunicação", 70, H - 45);
-
-  const dataUrl = canvas.toDataURL("image/png");
-  document.getElementById("art-preview").src = dataUrl;
-  abrirModal("modal-arte");
-}
-
-// --- 7. MODAIS E EVENTOS ---
-function abrirModal(id) {
-  document.getElementById(id).classList.add("open");
-}
-
-function fecharModal(id) {
-  document.getElementById(id).classList.remove("open");
-}
-
-document.querySelectorAll("[data-close]").forEach(btn => {
-  btn.addEventListener("click", () => fecharModal(btn.dataset.close));
-});
-
-document.getElementById("btn-user").addEventListener("click", () => {
-  if (agenteAtual) abrirPassaporte();
-  else abrirModal("modal-login");
-});
-
-document.getElementById("btn-salvar-agente").addEventListener("click", () => {
-  const nome = document.getElementById("input-agente").value.trim();
-  if (!nome) {
-    mostrarToast("Digite seu nome para continuar.");
-    return;
-  }
-  agenteAtual = nome;
-  localStorage.setItem("pascom_sjb_agente", nome);
-  fecharModal("modal-login");
-  renderizarTudo();
-  mostrarToast(`Bem-vindo(a), ${nome}!`);
-});
-
-document.getElementById("btn-trocar-agente").addEventListener("click", () => {
-  fecharModal("modal-passaporte");
-  document.getElementById("input-agente").value = agenteAtual;
-  abrirModal("modal-login");
-});
-
-document.querySelectorAll(".tab-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    filtroAtual = btn.dataset.filter;
-    renderizarCards();
-  });
-});
-
-document.getElementById("btn-refresh").addEventListener("click", carregarEscala);
-document.getElementById("btn-arte").addEventListener("click", gerarArteWhatsApp);
-
-document.getElementById("btn-baixar-arte").addEventListener("click", () => {
-  const link = document.createElement("a");
-  link.download = "escala-pascom-sjb.png";
-  link.href = document.getElementById("art-preview").src;
-  link.click();
-});
-
-// Inicialização
-aplicarTemaLiturgico();
-atualizarBotaoUsuario();
-carregarEscala();
+    let
