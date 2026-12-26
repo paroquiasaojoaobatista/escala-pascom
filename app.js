@@ -1,26 +1,33 @@
 // =========================================================
 // COLE AQUI O SEU LINK "/exec" ATUAL DO APPS SCRIPT
 // =========================================================
-const API_URL = "https://script.google.com/macros/s/AKfycbxKQGAySTWnlJwSCoDiEa63POQYsVl-RryLNFnX2JA7WI7GZOs8N8KduDbWckoHgAph/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzjmdO8Pn7r5O7v9mYoIta1HfVYotr4BavLfRv_6rU_E8GyEy060L2tyEN6o4tbScrh/exec";
 
-// Tempo (em horas) após o início da celebração para ela sair da tela
 const HORAS_POS_CELEBRACAO = 2;
-
-// Intervalo da atualização automática silenciosa (30 segundos)
 const INTERVALO_ATUALIZACAO_MS = 30000;
 
 let escalaData = [];
 let agentesOficiais = [];
+let sosStatsMap = {};
+let contatosMap = JSON.parse(localStorage.getItem("pascom_sjb_contatos") || "{}");
+
 let filtroAtual = "todas";
 let filtroFuncaoAtual = "todas";
+let formatoArteAtual = "feed";
+let modoArteAtual = "escala"; // "escala" ou "perfil"
+
 let agentePin = localStorage.getItem("pascom_sjb_pin") || "";
 let agenteAtual = agentePin ? (localStorage.getItem("pascom_sjb_agente") || "") : "";
+let isCoordenador = localStorage.getItem("pascom_sjb_coord") === "1";
+let coordPinSalvo = sessionStorage.getItem("pascom_sjb_coord_pin") || "";
+
 let countdownTimer = null;
 let autoRefreshTimer = null;
-let apiComColunaLocal = false;
 let carregandoEscala = false;
 let enviandoAcao = false;
 let ultimoHashEscala = "";
+let ultimoUidConfirmado = "";
+let logoImageCache = undefined;
 
 // --- 1. TEMA LITÚRGICO DINÂMICO ---
 function calcularPascoa(ano) {
@@ -77,27 +84,48 @@ function aplicarTemaLiturgico() {
 }
 
 // --- 2. UTILITÁRIOS ---
+function esc(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function normalizarTxt(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 function mostrarToast(msg) {
   const toast = document.getElementById("toast");
   toast.textContent = msg;
   toast.classList.add("show");
-  setTimeout(() => toast.classList.remove("show"), 3200);
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toast.classList.remove("show"), 3300);
 }
 
 function limparSessaoLocal() {
   agenteAtual = "";
   agentePin = "";
+  isCoordenador = false;
+  coordPinSalvo = "";
+  contatosMap = {};
   localStorage.removeItem("pascom_sjb_agente");
   localStorage.removeItem("pascom_sjb_pin");
+  localStorage.removeItem("pascom_sjb_coord");
+  localStorage.removeItem("pascom_sjb_contatos");
+  sessionStorage.removeItem("pascom_sjb_coord_pin");
 }
 
 function formatarNomeFuncao(texto) {
   const limpo = String(texto || "").trim();
   if (!limpo) return "";
-  const lower = limpo
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
+  const lower = normalizarTxt(limpo);
 
   if (lower === "pascom") return "PASCOM";
   if (lower === "story" || lower === "stories") return "Stories";
@@ -121,25 +149,15 @@ function separarFuncoes(funcaoStr) {
 }
 
 function iconeFuncao(funcao) {
-  const f = (funcao || "").toLowerCase();
+  const f = normalizarTxt(funcao);
   if (f.includes("foto")) return "📸";
-  if (f.includes("transm") || f.includes("live") || f.includes("vídeo") || f.includes("video")) return "🎥";
+  if (f.includes("transm") || f.includes("live") || f.includes("video")) return "🎥";
   if (f.includes("reel")) return "🎬";
   if (f.includes("stor")) return "📱";
   if (f.includes("postag") || f.includes("rede") || f.includes("social")) return "📝";
-  if (f.includes("proje") || f.includes("slide") || f.includes("datashow")) return "💻";
-  if (f.includes("som") || f.includes("áudio") || f.includes("audio")) return "🎙️";
+  if (f.includes("proje") || f.includes("slide")) return "💻";
+  if (f.includes("som") || f.includes("audio")) return "🎙️";
   return "✨";
-}
-
-function renderizarChipFuncao(funcao) {
-  return `
-    <div class="card-funcao" style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-top:0.35rem;">
-      <span style="display:inline-flex; align-items:center; gap:0.3rem; padding:0.22rem 0.6rem; border-radius:999px; font-size:0.78rem; font-weight:600; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); color:var(--text-primary, #f8fafc);">
-        ${iconeFuncao(funcao)} ${funcao}
-      </span>
-    </div>
-  `;
 }
 
 function parseDataHora(dataStr, horaStr) {
@@ -158,10 +176,69 @@ function ehFuturaOuAtiva(item) {
   const temHora = /\d/.test(String(item.horario || ""));
   const dt = parseDataHora(item.data, temHora ? item.horario : "23:59");
   if (!dt) return true;
-  const limite = temHora
-    ? new Date(dt.getTime() + HORAS_POS_CELEBRACAO * 3600000)
-    : dt;
+  const limite = temHora ? new Date(dt.getTime() + HORAS_POS_CELEBRACAO * 3600000) : dt;
   return limite > new Date();
+}
+
+function faltaMenosDe24h(item) {
+  const dt = parseDataHora(item.data, item.horario);
+  if (!dt) return false;
+  const diff = dt - new Date();
+  return diff > -3600000 && diff <= 24 * 3600000;
+}
+
+function rotuloDiaRelativo(dataStr) {
+  const dt = parseDataHora(dataStr, "12:00");
+  if (!dt) return "";
+  const hoje = new Date();
+  const inicioHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const inicioAlvo = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  const diffDias = Math.round((inicioAlvo - inicioHoje) / 86400000);
+  if (diffDias === 0) return "HOJE";
+  if (diffDias === 1) return "AMANHÃ";
+  return "";
+}
+
+function mesmoAgente(a, b) {
+  return normalizarTxt(a) === normalizarTxt(b);
+}
+
+function formatarDataBR(dataStr) {
+  if (!dataStr) return "";
+  const texto = String(dataStr).trim();
+  const m = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (m) {
+    return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${m[3].length === 2 ? "20" + m[3] : m[3]}`;
+  }
+  const dt = new Date(texto);
+  if (!isNaN(dt.getTime())) return dt.toLocaleDateString("pt-BR");
+  return texto;
+}
+
+function expandirItensPorFuncao(lista) {
+  const resultado = [];
+  lista.forEach(raw => {
+    const item = {
+      ...raw,
+      data: formatarDataBR(raw.data),
+      local: String(raw.local || "").trim(),
+      celebracao: String(raw.celebracao || "").trim(),
+      agente: String(raw.agente || "").trim(),
+      pauta: String(raw.pauta || "").trim(),
+      funcao: String(raw.funcao || "").trim() || "PASCOM",
+      status: String(raw.status || "PENDENTE").trim().toUpperCase()
+    };
+    const funcoes = separarFuncoes(item.funcao);
+    funcoes.forEach((f, idx) => {
+      resultado.push({
+        ...item,
+        uid: `${item.linha}_${idx}`,
+        funcao: f,
+        subIndice: idx
+      });
+    });
+  });
+  return resultado;
 }
 
 function obterEscalaAtiva() {
@@ -177,91 +254,110 @@ function obterEscalaAtiva() {
     });
 }
 
-function mesmoAgente(a, b) {
-  return (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
-}
+function agruparPorCelebracao(lista) {
+  const gruposMap = new Map();
+  lista.forEach(item => {
+    const chave = [
+      item.data,
+      item.horario,
+      normalizarTxt(item.local),
+      normalizarTxt(item.celebracao)
+    ].join("|");
 
-function formatarDataBR(dataStr) {
-  if (!dataStr) return "";
-  const texto = String(dataStr).trim();
-  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(texto)) return texto;
-  const dt = new Date(texto);
-  if (!isNaN(dt.getTime())) {
-    return dt.toLocaleDateString("pt-BR");
-  }
-  return texto;
-}
-
-function normalizarItem(item) {
-  const data = formatarDataBR(item.data);
-
-  if (item.local !== undefined) {
-    apiComColunaLocal = true;
-    return {
-      ...item,
-      data,
-      funcao: String(item.funcao || "").trim() || "PASCOM",
-      status: String(item.status || "PENDENTE").trim().toUpperCase()
-    };
-  }
-
-  const local = String(item.celebracao || "").trim();
-  const celebracao = String(item.funcao || "").trim();
-  const colunaF = String(item.status || "").trim();
-  const upperF = colunaF.toUpperCase();
-  const ehStatusAntigo = upperF === "CONFIRMADO" || upperF === "SOS" || upperF === "PENDENTE";
-
-  return {
-    ...item,
-    data,
-    local,
-    celebracao,
-    funcao: ehStatusAntigo ? "PASCOM" : (colunaF || "PASCOM"),
-    status: ehStatusAntigo ? upperF : "PENDENTE"
-  };
-}
-
-function expandirItensPorFuncao(lista) {
-  const resultado = [];
-  lista.forEach(raw => {
-    const item = normalizarItem(raw);
-    const funcoes = separarFuncoes(item.funcao);
-    funcoes.forEach((f, idx) => {
-      resultado.push({
-        ...item,
-        uid: `${item.linha}_${idx}`,
-        funcao: f,
-        subIndice: idx
+    if (!gruposMap.has(chave)) {
+      gruposMap.set(chave, {
+        chave,
+        data: item.data,
+        horario: item.horario,
+        local: item.local,
+        celebracao: item.celebracao,
+        pautas: [],
+        slots: []
       });
-    });
+    }
+    const g = gruposMap.get(chave);
+    if (item.pauta && !g.pautas.includes(item.pauta)) g.pautas.push(item.pauta);
+    g.slots.push(item);
   });
-  return resultado;
+  return Array.from(gruposMap.values());
+}
+
+function gerarLinkWhatsAppCobranca(item) {
+  const tel = contatosMap[normalizarTxt(item.agente)] || "";
+  const localTxt = item.local ? ` (${item.local})` : "";
+  const msg = `Olá, ${item.agente}! Tudo bem? 😊 Passando para lembrar da sua escala da PASCOM em *${item.funcao}* na *${item.celebracao}* (${item.data} às ${item.horario}${localTxt}). Quando puder, confirma lá no portal pra gente! 🙏✨\n\nhttps://paroquiasaojoaobatista.github.io/escala-pascom/`;
+  const encoded = encodeURIComponent(msg);
+  return tel ? `https://wa.me/${tel}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
 function gerarHashEscala(lista) {
   return JSON.stringify(
     lista.map(i => [
-      i.linha,
-      i.uid,
-      i.data,
-      i.horario,
-      i.local,
-      i.celebracao,
-      i.agente,
-      i.funcao,
-      i.status,
-      ehFuturaOuAtiva(i)
+      i.linha, i.uid, i.data, i.horario, i.local,
+      i.celebracao, i.agente, i.funcao, i.status, i.pauta, ehFuturaOuAtiva(i)
     ])
   );
 }
 
-function truncarTextoCanvas(ctx, texto, maxLargura) {
-  if (ctx.measureText(texto).width <= maxLargura) return texto;
-  let cortado = texto;
-  while (cortado.length > 0 && ctx.measureText(`${cortado}...`).width > maxLargura) {
-    cortado = cortado.slice(0, -1);
+// --- CONFETE DISCRETO AO ASSUMIR SOS ---
+function dispararConfete() {
+  const canvas = document.getElementById("confetti-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#10b981";
+  const cores = [accent, "#22c55e", "#f8fafc", "#eab308", "#38bdf8"];
+  const particulas = Array.from({ length: 58 }, () => ({
+    x: canvas.width * (0.2 + Math.random() * 0.6),
+    y: canvas.height * 0.38,
+    vx: (Math.random() - 0.5) * 9,
+    vy: -Math.random() * 11 - 3,
+    size: Math.random() * 6 + 4,
+    cor: cores[Math.floor(Math.random() * cores.length)],
+    rot: Math.random() * 360,
+    vrot: (Math.random() - 0.5) * 12,
+    alpha: 1
+  }));
+
+  let frame = 0;
+  function animar() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let ativas = 0;
+    particulas.forEach(p => {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.34;
+      p.rot += p.vrot;
+      p.alpha -= 0.014;
+      if (p.alpha > 0) {
+        ativas++;
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate((p.rot * Math.PI) / 180);
+        ctx.fillStyle = p.cor;
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+        ctx.restore();
+      }
+    });
+    if (ativas > 0 && frame++ < 110) requestAnimationFrame(animar);
+    else ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
-  return `${cortado.trim()}...`;
+  requestAnimationFrame(animar);
+}
+
+function renderizarSkeletons() {
+  const grid = document.getElementById("escala-grid");
+  grid.innerHTML = Array.from({ length: 3 }, () => `
+    <div class="skeleton-card">
+      <div class="skel skel-pill"></div>
+      <div class="skel skel-title"></div>
+      <div class="skel skel-row"></div>
+      <div class="skel skel-row"></div>
+    </div>
+  `).join("");
 }
 
 // --- 3. COMUNICAÇÃO COM A PLANILHA ---
@@ -279,11 +375,11 @@ async function carregarEscala(opcoes = {}) {
   carregandoEscala = true;
 
   if (!silencioso && escalaData.length === 0) {
-    grid.innerHTML = `<div class="empty-state">Atualizando escala da PASCOM...</div>`;
+    renderizarSkeletons();
   }
   if (!silencioso && btnRefresh) {
     btnRefresh.disabled = true;
-    btnRefresh.textContent = "↻ Atualizando...";
+    btnRefresh.style.opacity = "0.5";
   }
 
   try {
@@ -293,8 +389,9 @@ async function carregarEscala(opcoes = {}) {
 
     if (!json.ok) throw new Error(json.error || "Erro ao ler planilha");
 
-    apiComColunaLocal = false;
     agentesOficiais = Array.isArray(json.agentes) ? json.agentes : [];
+    sosStatsMap = json.sosStats || {};
+
     const novaLista = expandirItensPorFuncao(json.escala || []);
     const novoHash = gerarHashEscala(novaLista);
     const houveMudanca = novoHash !== ultimoHashEscala;
@@ -309,9 +406,9 @@ async function carregarEscala(opcoes = {}) {
   } catch (err) {
     if (!silencioso) {
       if (escalaData.length === 0) {
-        grid.innerHTML = `<div class="empty-state">Não foi possível carregar a escala.<br><small>Verifique se o link do Apps Script foi colado corretamente no app.js.</small></div>`;
+        grid.innerHTML = `<div class="empty-state">Não foi possível carregar a escala agora.<br><small>Toque em ↻ para tentar novamente.</small></div>`;
       } else {
-        mostrarToast("Não foi possível atualizar agora. Tentando novamente em breve.");
+        mostrarToast("Sem conexão no momento. Tentando novamente em breve.");
       }
     }
     console.error(err);
@@ -319,7 +416,7 @@ async function carregarEscala(opcoes = {}) {
     carregandoEscala = false;
     if (!silencioso && btnRefresh) {
       btnRefresh.disabled = false;
-      btnRefresh.textContent = "↻ Atualizar";
+      btnRefresh.style.opacity = "1";
     }
   }
 }
@@ -334,11 +431,8 @@ function iniciarAtualizacaoAutomatica() {
   autoRefreshTimer = setInterval(sincronizarEmSegundoPlano, INTERVALO_ATUALIZACAO_MS);
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      sincronizarEmSegundoPlano();
-    }
+    if (document.visibilityState === "visible") sincronizarEmSegundoPlano();
   });
-
   window.addEventListener("focus", sincronizarEmSegundoPlano);
   window.addEventListener("online", sincronizarEmSegundoPlano);
 }
@@ -351,10 +445,7 @@ async function realizarLogin() {
   const nome = (inputAgente ? inputAgente.value : "").trim();
   const pin = (inputPin ? inputPin.value : "").trim();
 
-  if (!nome) {
-    mostrarToast("Digite seu nome para continuar.");
-    return;
-  }
+  if (!nome) return mostrarToast("Digite seu nome para continuar.");
   if (!pin) {
     mostrarToast("Digite seu PIN de acesso.");
     if (inputPin) inputPin.focus();
@@ -380,13 +471,18 @@ async function realizarLogin() {
 
     agenteAtual = json.agente || nome;
     agentePin = pin;
+    isCoordenador = Boolean(json.isCoordenador);
+    contatosMap = json.contatos || {};
+
     localStorage.setItem("pascom_sjb_agente", agenteAtual);
     localStorage.setItem("pascom_sjb_pin", agentePin);
+    localStorage.setItem("pascom_sjb_coord", isCoordenador ? "1" : "0");
+    localStorage.setItem("pascom_sjb_contatos", JSON.stringify(contatosMap));
 
     if (inputPin) inputPin.value = "";
     fecharModal("modal-login");
     renderizarTudo();
-    mostrarToast(`Bem-vindo(a), ${agenteAtual}!`);
+    mostrarToast(`Bem-vindo(a), ${agenteAtual}! ✨`);
   } catch (err) {
     mostrarToast("Erro ao validar PIN. Tente novamente.");
     console.error(err);
@@ -396,15 +492,100 @@ async function realizarLogin() {
   }
 }
 
+async function desbloquearCoordenador() {
+  const input = document.getElementById("input-coord-pin");
+  const btn = document.getElementById("btn-desbloquear-coord");
+  const pinCoord = (input ? input.value : "").trim();
+  if (!pinCoord) return mostrarToast("Digite o PIN da coordenação.");
+
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Validando...";
+
+  try {
+    const resp = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        acao: "coordenador_auth",
+        agente: agenteAtual,
+        pin: agentePin,
+        pinCoordenador: pinCoord
+      })
+    });
+    const json = await resp.json();
+
+    if (!json.ok) {
+      mostrarToast(json.error || "PIN inválido.");
+      return;
+    }
+
+    isCoordenador = true;
+    coordPinSalvo = pinCoord;
+    contatosMap = json.contatos || contatosMap;
+    sessionStorage.setItem("pascom_sjb_coord_pin", pinCoord);
+    localStorage.setItem("pascom_sjb_contatos", JSON.stringify(contatosMap));
+
+    input.value = "";
+    fecharModal("modal-coord-pin");
+    mudarAba("coord");
+    mostrarToast("🛡️ Painel da Coordenação desbloqueado!");
+  } catch (err) {
+    mostrarToast("Erro ao validar coordenação.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+async function enviarComunicadoPush() {
+  const tituloEl = document.getElementById("coord-push-titulo");
+  const msgEl = document.getElementById("coord-push-msg");
+  const btn = document.getElementById("btn-enviar-comunicado");
+
+  const titulo = tituloEl.value.trim() || "📢 Comunicado PASCOM";
+  const mensagem = msgEl.value.trim();
+
+  if (!mensagem) return mostrarToast("Escreva a mensagem do comunicado.");
+  if (!window.confirm(`Enviar push agora para TODA a equipe?\n\n${titulo}\n${mensagem}`)) return;
+
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Enviando push...";
+
+  try {
+    const resp = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        acao: "comunicado",
+        agente: agenteAtual,
+        pin: agentePin,
+        pinCoordenador: coordPinSalvo,
+        titulo,
+        mensagem
+      })
+    });
+    const json = await resp.json();
+    if (!json.ok) {
+      mostrarToast(json.error || "Falha ao enviar comunicado.");
+      return;
+    }
+    tituloEl.value = "";
+    msgEl.value = "";
+    mostrarToast("🚀 Comunicado enviado para toda a equipe!");
+  } catch (err) {
+    mostrarToast("Erro de rede ao disparar comunicado.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
 async function enviarAcao(uid, acao, btnEl) {
   if (!agenteAtual || !agentePin) {
     abrirModal("modal-login");
     mostrarToast("Entre com seu nome e PIN primeiro.");
-    return;
-  }
-
-  if (!apiComColunaLocal) {
-    mostrarToast("⚠️ Publique a nova versão do Apps Script e atualize o link API_URL.");
     return;
   }
 
@@ -416,16 +597,16 @@ async function enviarAcao(uid, acao, btnEl) {
   }
 
   if (acao === "sos") {
-    const confirmou = window.confirm(
-      `Deseja abrir pedido de substituição (SOS) para ${item.funcao} em ${item.celebracao} (${item.data} às ${item.horario})?`
+    const ok = window.confirm(
+      `Abrir pedido de substituição (SOS) para ${item.funcao} em ${item.celebracao} (${item.data} às ${item.horario})?`
     );
-    if (!confirmou) return;
+    if (!ok) return;
   }
 
   const textoOriginal = btnEl ? btnEl.innerHTML : "";
   if (btnEl) {
     btnEl.disabled = true;
-    btnEl.textContent = "Salvando...";
+    btnEl.textContent = "...";
   }
 
   enviandoAcao = true;
@@ -461,11 +642,21 @@ async function enviarAcao(uid, acao, btnEl) {
       return;
     }
 
-    if (acao === "confirmar") mostrarToast(`✅ ${item.funcao} confirmada!`);
-    if (acao === "sos") mostrarToast(`🆘 Vaga de ${item.funcao} aberta em SOS!`);
-    if (acao === "assumir") mostrarToast(`🙌 Você assumiu ${item.funcao}!`);
+    if (acao === "confirmar") {
+      ultimoUidConfirmado = uid;
+      mostrarToast(`✅ ${item.funcao} confirmada!`);
+    }
+    if (acao === "sos") {
+      mostrarToast(`🆘 SOS aberto para ${item.funcao}! A equipe foi avisada.`);
+    }
+    if (acao === "assumir") {
+      ultimoUidConfirmado = uid;
+      dispararConfete();
+      mostrarToast(`🙌 Você salvou a missão em ${item.funcao}!`);
+    }
 
     await carregarEscala({ silencioso: true, forcarRender: true });
+    setTimeout(() => { ultimoUidConfirmado = ""; }, 900);
   } catch (err) {
     mostrarToast("Erro ao salvar. Tente novamente.");
     if (btnEl) {
@@ -481,25 +672,38 @@ async function enviarAcao(uid, acao, btnEl) {
 // --- 4. RENDERIZAÇÃO DAS TELAS ---
 function preencherSugestoesAgentes() {
   const datalist = document.getElementById("lista-agentes");
-  const nomes = [
-    ...new Set([
-      ...agentesOficiais,
-      ...escalaData.map(i => i.agente)
-    ].filter(Boolean))
-  ].sort((a, b) => a.localeCompare(b, "pt-BR"));
-  datalist.innerHTML = nomes.map(n => `<option value="${n}"></option>`).join("");
+  const nomes = [...new Set([...agentesOficiais, ...escalaData.map(i => i.agente)].filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  datalist.innerHTML = nomes.map(n => `<option value="${esc(n)}"></option>`).join("");
 }
 
 function atualizarBotaoUsuario() {
   const label = document.getElementById("user-name-label");
-  label.textContent = agenteAtual ? agenteAtual : "Entrar";
+  const navLabel = document.getElementById("nav-perfil-label");
+  if (label) label.textContent = agenteAtual || "Entrar";
+  if (navLabel) navLabel.textContent = agenteAtual ? agenteAtual.split(" ")[0] : "Entrar";
+}
+
+function atualizarBadgesSOS() {
+  const totalSOS = obterEscalaAtiva().filter(i => i.status === "SOS").length;
+  const tabBadge = document.getElementById("sos-tab-badge");
+  const navDot = document.getElementById("sos-nav-badge");
+
+  if (tabBadge) {
+    tabBadge.textContent = totalSOS;
+    tabBadge.style.display = totalSOS > 0 ? "inline-flex" : "none";
+  }
+  if (navDot) {
+    navDot.style.display = totalSOS > 0 ? "block" : "none";
+  }
 }
 
 function renderizarProximaMissao() {
   const hero = document.getElementById("hero-mission");
+  const heroActions = document.getElementById("hero-actions");
   if (countdownTimer) clearInterval(countdownTimer);
 
-  if (!agenteAtual) {
+  if (!agenteAtual || filtroAtual === "coord") {
     hero.style.display = "none";
     return;
   }
@@ -509,7 +713,7 @@ function renderizarProximaMissao() {
     .filter(item => mesmoAgente(item.agente, agenteAtual) && item.status !== "SOS")
     .map(item => ({ ...item, dt: parseDataHora(item.data, item.horario) }))
     .filter(item => item.dt && item.dt > agora)
-    .sort((a, b) => a.dt - b.dt || a.linha - b.linha || (a.subIndice || 0) - (b.subIndice || 0));
+    .sort((a, b) => a.dt - b.dt || a.linha - b.linha);
 
   if (futuras.length === 0) {
     hero.style.display = "none";
@@ -517,18 +721,24 @@ function renderizarProximaMissao() {
   }
 
   const prox = futuras[0];
-  const funcoesMesmaMissa = [
-    ...new Set(
-      futuras
-        .filter(i => i.data === prox.data && i.horario === prox.horario && i.celebracao === prox.celebracao)
-        .map(i => `${iconeFuncao(i.funcao)} ${i.funcao}`)
-    )
-  ].join(" • ");
-
+  const daMesmaMissa = futuras.filter(
+    i => i.data === prox.data && i.horario === prox.horario && i.celebracao === prox.celebracao
+  );
+  const funcoesTxt = [...new Set(daMesmaMissa.map(i => `${iconeFuncao(i.funcao)} ${i.funcao}`))].join(" • ");
   const localTxt = prox.local ? ` • 📍 ${prox.local}` : "";
+
   hero.style.display = "block";
-  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${funcoesMesmaMissa}`;
-  document.getElementById("hero-meta").textContent = `${prox.data} às ${prox.horario}${localTxt} • Status: ${prox.status}`;
+  document.getElementById("hero-title").textContent = `${prox.celebracao} — ${funcoesTxt}`;
+  document.getElementById("hero-meta").textContent = `${prox.data} às ${prox.horario}${localTxt}`;
+
+  const pendentes = daMesmaMissa.filter(i => i.status !== "CONFIRMADO");
+  heroActions.innerHTML = pendentes.length
+    ? pendentes.map(i => `
+        <button class="btn btn-primary btn-sm" data-action="confirmar" data-uid="${esc(i.uid)}">
+          ✅ Confirmar ${esc(i.funcao)}
+        </button>
+      `).join("")
+    : `<span class="status-badge status-CONFIRMADO">✅ Presença confirmada</span>`;
 
   function atualizarRelogio() {
     const diff = prox.dt - new Date();
@@ -539,7 +749,7 @@ function renderizarProximaMissao() {
     const dias = Math.floor(diff / 86400000);
     const horas = Math.floor((diff % 86400000) / 3600000);
     const mins = Math.floor((diff % 3600000) / 60000);
-    document.getElementById("countdown-value").textContent = `${dias}d ${horas}h ${mins}m`;
+    document.getElementById("countdown-value").textContent = dias > 0 ? `${dias}d ${horas}h ${mins}m` : `${horas}h ${mins}m`;
   }
 
   atualizarRelogio();
@@ -548,25 +758,29 @@ function renderizarProximaMissao() {
 
 function renderizarSOS() {
   const sec = document.getElementById("sos-section");
-  const vagas = obterEscalaAtiva().filter(item => item.status === "SOS");
+  if (filtroAtual === "coord") {
+    sec.style.display = "none";
+    return;
+  }
 
+  const vagas = obterEscalaAtiva().filter(item => item.status === "SOS");
   if (vagas.length === 0) {
     sec.style.display = "none";
     sec.innerHTML = "";
     return;
   }
 
-  sec.style.display = "block";
+  sec.style.display = "grid";
   sec.innerHTML = vagas.map(item => `
     <div class="sos-banner">
       <div>
         <span class="sos-badge">🆘 VAGA ABERTA • SOS ESCALA</span>
-        <div style="font-weight: 700; font-size: 1rem;">${item.celebracao} (${item.data} às ${item.horario})</div>
-        <div style="font-size: 0.85rem; color: var(--text-secondary);">
-          ${iconeFuncao(item.funcao)} ${item.funcao}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
+        <div style="font-weight:800; font-size:0.98rem;">${esc(item.celebracao)} (${esc(item.data)} às ${esc(item.horario)})</div>
+        <div style="font-size:0.82rem; color:var(--text-secondary); margin-top:0.15rem;">
+          ${iconeFuncao(item.funcao)} ${esc(item.funcao)}${item.local ? ` • 📍 ${esc(item.local)}` : ""} • Era de: ${esc(item.agente || "—")}
         </div>
       </div>
-      <button class="btn btn-assume" onclick="enviarAcao('${item.uid}', 'assumir', this)">
+      <button class="btn btn-assume" data-action="assumir" data-uid="${esc(item.uid)}">
         🙋‍♂️ Eu assumo!
       </button>
     </div>
@@ -574,14 +788,10 @@ function renderizarSOS() {
 }
 
 function renderizarFiltroFuncoes() {
-  const grid = document.getElementById("escala-grid");
-  let bar = document.getElementById("funcao-filter-bar");
-
-  if (!bar) {
-    bar = document.createElement("div");
-    bar.id = "funcao-filter-bar";
-    bar.style.cssText = "display:flex; flex-wrap:wrap; gap:0.45rem; margin:-0.35rem 0 1.1rem; align-items:center;";
-    grid.parentNode.insertBefore(bar, grid);
+  const bar = document.getElementById("funcao-filter-bar");
+  if (filtroAtual === "coord") {
+    bar.style.display = "none";
+    return;
   }
 
   const ativas = obterEscalaAtiva();
@@ -599,24 +809,11 @@ function renderizarFiltroFuncoes() {
     filtroFuncaoAtual = "todas";
   }
 
-  const opcoes = ["todas", ...funcoes];
   bar.style.display = "flex";
-  bar.innerHTML = opcoes.map(f => {
+  bar.innerHTML = ["todas", ...funcoes].map(f => {
     const ativo = filtroFuncaoAtual === f;
-    const label = f === "todas" ? "✨ Todas as funções" : `${iconeFuncao(f)} ${f}`;
-    const estilo = ativo
-      ? "background:var(--accent, #eab308); color:#090d16; border:1px solid var(--accent, #eab308); font-weight:700;"
-      : "background:rgba(255,255,255,0.04); color:var(--text-secondary, #94a3b8); border:1px solid rgba(255,255,255,0.1); font-weight:600;";
-
-    return `
-      <button
-        type="button"
-        data-funcao-filter="${f}"
-        style="cursor:pointer; padding:0.35rem 0.75rem; border-radius:999px; font-size:0.8rem; transition:all 0.15s ease; ${estilo}"
-      >
-        ${label}
-      </button>
-    `;
+    const label = f === "todas" ? "✨ Todas" : `${iconeFuncao(f)} ${esc(f)}`;
+    return `<button type="button" class="funcao-chip ${ativo ? "active" : ""}" data-funcao-filter="${esc(f)}">${label}</button>`;
   }).join("");
 
   bar.querySelectorAll("[data-funcao-filter]").forEach(btn => {
@@ -630,11 +827,23 @@ function renderizarFiltroFuncoes() {
 
 function renderizarCards() {
   const grid = document.getElementById("escala-grid");
+  const coordView = document.getElementById("coord-view");
+
+  if (filtroAtual === "coord") {
+    grid.style.display = "none";
+    coordView.style.display = "flex";
+    renderizarPainelCoordenador();
+    return;
+  }
+
+  coordView.style.display = "none";
+  grid.style.display = "grid";
+
   let lista = obterEscalaAtiva();
 
   if (filtroAtual === "minhas") {
     if (!agenteAtual) {
-      grid.innerHTML = `<div class="empty-state">Clique em <strong>Entrar</strong> no topo para ver apenas as suas escalas.</div>`;
+      grid.innerHTML = `<div class="empty-state">Entre com seu nome e PIN para ver apenas as suas escalas.<br><br><button class="btn btn-primary" onclick="abrirModal('modal-login')">🔑 Entrar agora</button></div>`;
       return;
     }
     lista = lista.filter(i => mesmoAgente(i.agente, agenteAtual));
@@ -647,57 +856,153 @@ function renderizarCards() {
   }
 
   if (lista.length === 0) {
-    grid.innerHTML = `<div class="empty-state">Nenhuma escala futura encontrada neste filtro.</div>`;
+    grid.innerHTML = `<div class="empty-state">Nenhuma celebração encontrada neste filtro.</div>`;
     return;
   }
 
-  grid.innerHTML = lista.map(item => {
-    const ehMinha = agenteAtual && mesmoAgente(item.agente, agenteAtual);
-    let botoes = "";
+  const grupos = agruparPorCelebracao(lista);
 
-    if (item.status === "SOS") {
-      botoes = `<button class="btn btn-assume" onclick="enviarAcao('${item.uid}', 'assumir', this)">🙋‍♂️ Assumir missão</button>`;
-    } else if (ehMinha) {
-      if (item.status !== "CONFIRMADO") {
-        botoes += `<button class="btn btn-primary" onclick="enviarAcao('${item.uid}', 'confirmar', this)">✅ Confirmar</button>`;
-      }
-      botoes += `<button class="btn btn-sos" onclick="enviarAcao('${item.uid}', 'sos', this)">🆘 Substituição</button>`;
+  grid.innerHTML = grupos.map(grupo => {
+    const total = grupo.slots.length;
+    const confirmados = grupo.slots.filter(s => s.status === "CONFIRMADO").length;
+    const sosCount = grupo.slots.filter(s => s.status === "SOS").length;
+    const temMinha = agenteAtual && grupo.slots.some(s => mesmoAgente(s.agente, agenteAtual));
+    const diaRel = rotuloDiaRelativo(grupo.data);
+
+    let readinessTxt = `${confirmados}/${total} confirmados`;
+    let readinessCls = "";
+    if (sosCount > 0) {
+      readinessTxt = `🆘 ${sosCount} vaga aberta`;
+      readinessCls = "has-sos";
+    } else if (confirmados === total) {
+      readinessTxt = `✅ Equipe pronta (${total}/${total})`;
+      readinessCls = "all-ok";
     }
 
-    return `
-      <article class="card ${ehMinha ? "is-mine" : ""}">
-        <div>
-          <div class="card-top">
-            <span class="date-chip">📅 ${item.data} • ${item.horario}</span>
-            <span class="status-badge status-${item.status}">${item.status}</span>
+    const pautaHtml = grupo.pautas.length
+      ? `<div class="pauta-box"><span>📌</span><div><strong>Pauta:</strong> ${esc(grupo.pautas.join(" • "))}</div></div>`
+      : "";
+
+    const slotsHtml = grupo.slots.map(item => {
+      const ehMinha = agenteAtual && mesmoAgente(item.agente, agenteAtual);
+      const podeCobrar = item.status === "PENDENTE" && faltaMenosDe24h(item) && !ehMinha && item.agente;
+      const justConfirmed = ultimoUidConfirmado && ultimoUidConfirmado === item.uid;
+
+      let acoes = "";
+      if (item.status === "SOS") {
+        acoes += `<button class="btn btn-assume btn-sm" data-action="assumir" data-uid="${esc(item.uid)}">🙋‍♂️ Assumir</button>`;
+      } else if (ehMinha) {
+        if (item.status !== "CONFIRMADO") {
+          acoes += `<button class="btn btn-primary btn-sm" data-action="confirmar" data-uid="${esc(item.uid)}">✅ Confirmar</button>`;
+        }
+        acoes += `<button class="btn btn-sos btn-sm" data-action="sos" data-uid="${esc(item.uid)}">🆘 Substituição</button>`;
+      }
+
+      if (podeCobrar) {
+        acoes += `<a class="btn btn-whatsapp btn-sm" href="${gerarLinkWhatsAppCobranca(item)}" target="_blank" rel="noopener">💬 Cobrar</a>`;
+      }
+
+      return `
+        <div class="team-slot ${ehMinha ? "is-mine" : ""} ${item.status === "SOS" ? "is-sos" : ""} ${justConfirmed ? "just-confirmed" : ""}">
+          <div class="slot-main">
+            <div class="slot-info">
+              <div class="slot-funcao">${iconeFuncao(item.funcao)} ${esc(item.funcao)}</div>
+              <div class="slot-agente">
+                ${esc(item.agente || "A definir")}
+                ${ehMinha ? `<span class="you-tag">Você</span>` : ""}
+              </div>
+            </div>
+            <span class="status-badge status-${esc(item.status)}">${esc(item.status)}</span>
           </div>
-          <h3 class="card-title" style="margin-top: 0.65rem;">${item.celebracao}</h3>
-          ${item.local ? `<div style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 0.35rem;">📍 ${item.local}</div>` : ""}
-          ${renderizarChipFuncao(item.funcao)}
+          ${acoes ? `<div class="slot-actions">${acoes}</div>` : ""}
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <article class="celebration-card ${temMinha ? "has-mine" : ""} ${sosCount > 0 ? "has-sos" : ""}">
+        <div>
+          <div class="cel-header-top">
+            <span class="date-chip ${diaRel === "HOJE" ? "is-today" : ""}">
+              📅 ${diaRel ? `${diaRel} • ` : ""}${esc(grupo.data)} • ${esc(grupo.horario)}
+            </span>
+            <span class="team-readiness ${readinessCls}">${readinessTxt}</span>
+          </div>
+          <h3 class="cel-title">${esc(grupo.celebracao)}</h3>
+          ${grupo.local ? `<div class="cel-local">📍 ${esc(grupo.local)}</div>` : ""}
         </div>
 
-        <div class="card-agente">
-          <strong>Agente:</strong> ${item.agente || "A definir"}
-        </div>
+        ${pautaHtml}
 
-        ${botoes ? `<div class="card-actions">${botoes}</div>` : ""}
+        <div class="team-list">${slotsHtml}</div>
       </article>
     `;
   }).join("");
 }
 
+function renderizarPainelCoordenador() {
+  const agora = new Date();
+  const em7Dias = new Date(agora.getTime() + 7 * 86400000);
+  const ativas = obterEscalaAtiva();
+  const semana = ativas.filter(i => {
+    const dt = parseDataHora(i.data, i.horario);
+    return dt && dt <= em7Dias;
+  });
+  const base = semana.length ? semana : ativas;
+
+  const confirmados = base.filter(i => i.status === "CONFIRMADO").length;
+  const pendentes = base.filter(i => i.status === "PENDENTE").length;
+  const sos = base.filter(i => i.status === "SOS").length;
+  const taxa = base.length ? Math.round((confirmados / base.length) * 100) : 0;
+
+  document.getElementById("coord-rate-value").textContent = `${taxa}%`;
+  document.getElementById("coord-rate-bar").style.width = `${taxa}%`;
+  document.getElementById("coord-stat-confirmados").textContent = confirmados;
+  document.getElementById("coord-stat-pendentes").textContent = pendentes;
+  document.getElementById("coord-stat-sos").textContent = sos;
+
+  const gargalosEl = document.getElementById("coord-gargalos-list");
+  const pendencias = ativas.filter(i => i.status === "PENDENTE" || i.status === "SOS").slice(0, 12);
+
+  if (pendencias.length === 0) {
+    gargalosEl.innerHTML = `<div class="empty-state" style="padding:1.2rem;">🎉 Nenhuma pendência nas próximas celebrações!</div>`;
+    return;
+  }
+
+  gargalosEl.innerHTML = pendencias.map(item => `
+    <div class="gargalo-item">
+      <div>
+        <div style="font-weight:700; font-size:0.88rem;">
+          ${esc(item.agente || "Sem agente")} • ${iconeFuncao(item.funcao)} ${esc(item.funcao)}
+        </div>
+        <div style="font-size:0.78rem; color:var(--text-secondary);">
+          ${esc(item.data)} às ${esc(item.horario)} — ${esc(item.celebracao)}
+        </div>
+      </div>
+      <div style="display:flex; align-items:center; gap:0.45rem;">
+        <span class="status-badge status-${esc(item.status)}">${esc(item.status)}</span>
+        ${item.status === "PENDENTE" && item.agente
+          ? `<a class="btn btn-whatsapp btn-sm" href="${gerarLinkWhatsAppCobranca(item)}" target="_blank" rel="noopener">💬 Cobrar</a>`
+          : ""}
+      </div>
+    </div>
+  `).join("");
+}
+
 function renderizarTudo() {
   atualizarBotaoUsuario();
+  atualizarBadgesSOS();
   renderizarProximaMissao();
   renderizarSOS();
   renderizarFiltroFuncoes();
   renderizarCards();
 }
 
-// --- 5. PASSAPORTE DO AGENTE (CONTA TODO O HISTÓRICO) ---
-function abrirPassaporte() {
+// --- 5. PASSAPORTE 2.0 & CONQUISTAS ---
+function calcularDadosPassaporte() {
   const minhas = escalaData.filter(i => mesmoAgente(i.agente, agenteAtual));
   const confirmadas = minhas.filter(i => i.status === "CONFIRMADO").length;
+  const sosSalvos = Number(sosStatsMap[normalizarTxt(agenteAtual)] || 0);
 
   const contagem = {};
   minhas.forEach(i => {
@@ -705,94 +1010,373 @@ function abrirPassaporte() {
       contagem[i.funcao] = (contagem[i.funcao] || 0) + 1;
     }
   });
+  const funcoesDistintas = Object.keys(contagem).length;
   const principal = Object.entries(contagem).sort((a, b) => b[1] - a[1])[0];
 
   let selo = "🌱 Agente em Missão";
   if (confirmadas >= 8) selo = "⭐ Pilar da PASCOM";
   else if (confirmadas >= 3) selo = "🔥 Comunicador Ativo";
 
+  const conquistas = [
+    {
+      icone: "👼",
+      titulo: "Anjo do SOS",
+      desc: sosSalvos >= 1 ? `${sosSalvos} vaga(s) assumida(s)` : "Assuma 1 vaga em SOS",
+      unlocked: sosSalvos >= 1
+    },
+    {
+      icone: "🎯",
+      titulo: "Polivalente",
+      desc: `${funcoesDistintas}/3 funções diferentes`,
+      unlocked: funcoesDistintas >= 3
+    },
+    {
+      icone: "🛡️",
+      titulo: "Fidelidade",
+      desc: `${Math.min(confirmadas, 3)}/3 escalas confirmadas`,
+      unlocked: confirmadas >= 3
+    },
+    {
+      icone: "⭐",
+      titulo: "Pilar PASCOM",
+      desc: `${Math.min(confirmadas, 8)}/8 escalas confirmadas`,
+      unlocked: confirmadas >= 8
+    }
+  ];
+
+  return {
+    total: minhas.length,
+    confirmadas,
+    sosSalvos,
+    principal: principal ? `${iconeFuncao(principal[0])} ${principal[0]}` : "—",
+    selo,
+    conquistas
+  };
+}
+
+function abrirPassaporte() {
+  const dados = calcularDadosPassaporte();
+  document.getElementById("passport-avatar").textContent = (agenteAtual || "P").charAt(0).toUpperCase();
   document.getElementById("passport-name").textContent = agenteAtual;
-  document.getElementById("passport-funcao").textContent = `Função principal: ${principal ? `${iconeFuncao(principal[0])} ${principal[0]}` : "—"}`;
-  document.getElementById("passport-rank").textContent = selo;
-  document.getElementById("stat-total").textContent = minhas.length;
-  document.getElementById("stat-confirmadas").textContent = confirmadas;
+  document.getElementById("passport-rank").textContent = dados.selo;
+  document.getElementById("passport-funcao").textContent = `Função principal: ${dados.principal}`;
+  document.getElementById("stat-total").textContent = dados.total;
+  document.getElementById("stat-confirmadas").textContent = dados.confirmadas;
+  document.getElementById("stat-sos").textContent = dados.sosSalvos;
+
+  document.getElementById("passport-badges").innerHTML = dados.conquistas.map(c => `
+    <div class="medal-card ${c.unlocked ? "unlocked" : "locked"}">
+      <div class="medal-title">${c.icone} ${esc(c.titulo)}</div>
+      <div class="medal-desc">${esc(c.desc)}</div>
+    </div>
+  `).join("");
 
   abrirModal("modal-passaporte");
 }
 
-// --- 6. GERADOR DE ARTE DA ESCALA (PNG PARA WHATSAPP) ---
-function gerarArteWhatsApp() {
-  const itens = obterEscalaAtiva().slice(0, 12);
-  if (itens.length === 0) {
+// --- 6. ESTÚDIO DE ARTE (ESCALA 4:5 & 9:16 + STORIES PASSAPORTE) ---
+function carregarLogoImagem() {
+  if (logoImageCache !== undefined) return Promise.resolve(logoImageCache);
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => { logoImageCache = img; resolve(img); };
+    img.onerror = () => { logoImageCache = null; resolve(null); };
+    img.src = "logo.png";
+  });
+}
+
+function truncarTextoCanvas(ctx, texto, maxLargura) {
+  if (ctx.measureText(texto).width <= maxLargura) return texto;
+  let cortado = texto;
+  while (cortado.length > 0 && ctx.measureText(`${cortado}...`).width > maxLargura) {
+    cortado = cortado.slice(0, -1);
+  }
+  return `${cortado.trim()}...`;
+}
+
+function desenharRetanguloArredondado(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function desenharBrasaoCanvas(ctx, logoImg, x, y, size, accent) {
+  ctx.save();
+  desenharRetanguloArredondado(ctx, x, y, size, size, 24);
+  ctx.fillStyle = "rgba(255,255,255,0.07)";
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = accent;
+  ctx.stroke();
+  ctx.clip();
+
+  if (logoImg) {
+    ctx.drawImage(logoImg, x, y, size, size);
+  } else {
+    ctx.fillStyle = accent;
+    ctx.font = `900 ${Math.round(size * 0.34)}px Inter, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SJB", x + size / 2, y + size / 2);
+  }
+  ctx.restore();
+}
+
+async function gerarArteEscala(formato = formatoArteAtual) {
+  modoArteAtual = "escala";
+  formatoArteAtual = formato;
+
+  const grupos = agruparPorCelebracao(obterEscalaAtiva()).slice(0, formato === "story" ? 7 : 5);
+  if (grupos.length === 0) {
     mostrarToast("Não há escalas futuras para gerar a arte.");
     return;
   }
 
+  document.getElementById("art-modal-title").textContent = "🎨 Estúdio de Arte • Escala";
+  document.getElementById("art-format-switcher").style.display = "grid";
+  document.querySelectorAll("[data-art-format]").forEach(b => {
+    b.classList.toggle("active", b.dataset.artFormat === formato);
+  });
+
+  const logoImg = await carregarLogoImagem();
   const canvas = document.getElementById("art-canvas");
   const ctx = canvas.getContext("2d");
 
   const W = 1080;
-  const H = Math.max(1150, 380 + itens.length * 98);
+  const H = formato === "story" ? 1920 : 1350;
+  canvas.width = W;
+  canvas.height = H;
+
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#10b981";
+  const tempoLiturgico = document.getElementById("liturgia-label").textContent;
+
+  // Fundo editorial com brilho litúrgico
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, "#0b1222");
+  grad.addColorStop(0.55, "#070b14");
+  grad.addColorStop(1, "#0d1526");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(W * 0.85, 140, 40, W * 0.85, 140, 560);
+  glow.addColorStop(0, `${accent}44`);
+  glow.addColorStop(1, "transparent");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, W, 16);
+
+  // Cabeçalho
+  const topY = formato === "story" ? 115 : 75;
+  desenharBrasaoCanvas(ctx, logoImg, 70, topY, 108, accent);
+
+  ctx.fillStyle = accent;
+  ctx.font = "800 26px Inter, sans-serif";
+  ctx.fillText("PASCOM • PARÓQUIA SÃO JOÃO BATISTA", 205, topY + 34);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "900 54px Inter, sans-serif";
+  ctx.fillText("ESCALA DE SERVIÇO", 205, topY + 95);
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "600 25px Inter, sans-serif";
+  ctx.fillText(`${tempoLiturgico}  •  Atualizada em ${new Date().toLocaleDateString("pt-BR")}`, 70, topY + 152);
+
+  // Cards agrupados
+  let y = topY + 195;
+  const maxY = H - 120;
+
+  for (const g of grupos) {
+    const linhasEquipe = g.slots.slice(0, 4);
+    const cardH = 104 + linhasEquipe.length * 36 + (g.pautas.length ? 30 : 0);
+    if (y + cardH > maxY) break;
+
+    desenharRetanguloArredondado(ctx, 64, y, W - 128, cardH, 24);
+    ctx.fillStyle = "rgba(255,255,255,0.055)";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(255,255,255,0.1)";
+    ctx.stroke();
+
+    // Barra lateral litúrgica
+    desenharRetanguloArredondado(ctx, 64, y, 10, cardH, 5);
+    ctx.fillStyle = accent;
+    ctx.fill();
+
+    // Data e local
+    ctx.fillStyle = accent;
+    ctx.font = "800 23px Inter, sans-serif";
+    const meta = `${g.data} • ${g.horario}${g.local ? `  •  ${g.local}` : ""}`;
+    ctx.fillText(truncarTextoCanvas(ctx, meta, W - 190), 100, y + 40);
+
+    // Título da celebração
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "800 30px Inter, sans-serif";
+    ctx.fillText(truncarTextoCanvas(ctx, g.celebracao, W - 190), 100, y + 78);
+
+    // Equipe
+    let sy = y + 118;
+    linhasEquipe.forEach(s => {
+      const statusTxt = s.status === "SOS" ? "🆘 VAGA ABERTA" : s.agente;
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "700 22px Inter, sans-serif";
+      ctx.fillText(`${s.funcao}:`, 100, sy);
+
+      const labelW = ctx.measureText(`${s.funcao}: `).width;
+      ctx.fillStyle = s.status === "SOS" ? "#fca5a5" : "#f8fafc";
+      ctx.font = "600 22px Inter, sans-serif";
+      ctx.fillText(truncarTextoCanvas(ctx, statusTxt, W - 200 - labelW), 100 + labelW, sy);
+      sy += 36;
+    });
+
+    if (g.pautas.length) {
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "600 20px Inter, sans-serif";
+      ctx.fillText(truncarTextoCanvas(ctx, `📌 ${g.pautas[0]}`, W - 190), 100, sy + 2);
+    }
+
+    y += cardH + 22;
+  }
+
+  // Rodapé
+  ctx.fillStyle = "#64748b";
+  ctx.font = "600 22px Inter, sans-serif";
+  ctx.fillText("Portal PASCOM SJB  •  Servir com alegria na comunicação", 70, H - 52);
+
+  document.getElementById("art-preview").src = canvas.toDataURL("image/png");
+  abrirModal("modal-arte");
+}
+
+async function gerarCardStoryPerfil() {
+  modoArteAtual = "perfil";
+  const dados = calcularDadosPassaporte();
+  const logoImg = await carregarLogoImagem();
+
+  fecharModal("modal-passaporte");
+  document.getElementById("art-modal-title").textContent = "📸 Meu Passaporte • Stories";
+  document.getElementById("art-format-switcher").style.display = "none";
+
+  const canvas = document.getElementById("art-canvas");
+  const ctx = canvas.getContext("2d");
+  const W = 1080;
+  const H = 1920;
   canvas.width = W;
   canvas.height = H;
 
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#10b981";
 
-  ctx.fillStyle = "#090d16";
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, "#0d162a");
+  grad.addColorStop(0.5, "#070b14");
+  grad.addColorStop(1, "#111b33");
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  ctx.fillStyle = accent;
-  ctx.fillRect(0, 0, W, 18);
+  const glow = ctx.createRadialGradient(W / 2, 460, 40, W / 2, 460, 560);
+  glow.addColorStop(0, `${accent}55`);
+  glow.addColorStop(1, "transparent");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
 
+  // Brasão central
+  desenharBrasaoCanvas(ctx, logoImg, (W - 150) / 2, 160, 150, accent);
+
+  ctx.textAlign = "center";
   ctx.fillStyle = accent;
-  ctx.font = "bold 28px Inter, sans-serif";
-  ctx.fillText("PASCOM • PARÓQUIA SÃO JOÃO BATISTA", 70, 95);
+  ctx.font = "800 28px Inter, sans-serif";
+  ctx.fillText("PASSAPORTE PASCOM • SJB", W / 2, 375);
 
   ctx.fillStyle = "#f8fafc";
-  ctx.font = "800 54px Inter, sans-serif";
-  ctx.fillText("ESCALA DE SERVIÇO", 70, 165);
+  ctx.font = "900 72px Inter, sans-serif";
+  ctx.fillText(truncarTextoCanvas(ctx, agenteAtual, W - 140), W / 2, 470);
 
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "500 26px Inter, sans-serif";
-  ctx.fillText(document.getElementById("liturgia-label").textContent, 70, 210);
+  // Pill de Rank
+  desenharRetanguloArredondado(ctx, (W - 480) / 2, 515, 480, 68, 34);
+  ctx.fillStyle = `${accent}28`;
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
 
-  let y = 275;
-  itens.forEach(item => {
-    ctx.fillStyle = "#121826";
-    ctx.fillRect(60, y, W - 120, 82);
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "800 30px Inter, sans-serif";
+  ctx.fillText(dados.selo, W / 2, 560);
+
+  // Bloco de Métricas
+  const stats = [
+    { val: String(dados.total), label: "ESCALAS" },
+    { val: String(dados.confirmadas), label: "CONFIRMADAS" },
+    { val: String(dados.sosSalvos), label: "SOS SALVOS" }
+  ];
+
+  stats.forEach((st, idx) => {
+    const bw = 286;
+    const x = 90 + idx * 307;
+    desenharRetanguloArredondado(ctx, x, 660, bw, 195, 28);
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.12)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
     ctx.fillStyle = accent;
-    ctx.fillRect(60, y, 8, 82);
+    ctx.font = "900 68px Inter, sans-serif";
+    ctx.fillText(st.val, x + bw / 2, 755);
 
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 25px Inter, sans-serif";
-    const localStr = item.local ? ` (${item.local})` : "";
-    const tituloLinha = truncarTextoCanvas(
-      ctx,
-      `${item.data} • ${item.horario} — ${item.celebracao}${localStr}`,
-      W - 180
-    );
-    ctx.fillText(tituloLinha, 90, y + 34);
-
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "500 22px Inter, sans-serif";
-    const statusTxt = item.status === "SOS" ? "🆘 VAGA ABERTA" : item.agente;
-    const subLinha = truncarTextoCanvas(ctx, `${item.funcao}: ${statusTxt}`, W - 180);
-    ctx.fillText(subLinha, 90, y + 66);
-
-    y += 98;
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "700 22px Inter, sans-serif";
+    ctx.fillText(st.label, x + bw / 2, 815);
   });
 
-  ctx.fillStyle = "#64748b";
-  ctx.font = "500 22px Inter, sans-serif";
-  ctx.fillText("Portal Exclusivo PASCOM SJB • Servir com alegria na comunicação", 70, H - 45);
+  // Conquistas desbloqueadas
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "800 26px Inter, sans-serif";
+  ctx.fillText("CONQUISTAS DE MISSÃO", W / 2, 960);
 
-  const dataUrl = canvas.toDataURL("image/png");
-  document.getElementById("art-preview").src = dataUrl;
+  dados.conquistas.forEach((c, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const bw = 435;
+    const bh = 165;
+    const x = 90 + col * 465;
+    const y = 1015 + row * 195;
+
+    desenharRetanguloArredondado(ctx, x, y, bw, bh, 26);
+    ctx.fillStyle = c.unlocked ? `${accent}22` : "rgba(255,255,255,0.03)";
+    ctx.fill();
+    ctx.strokeStyle = c.unlocked ? accent : "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = c.unlocked ? "#f8fafc" : "#64748b";
+    ctx.font = "800 32px Inter, sans-serif";
+    ctx.fillText(`${c.icone} ${c.titulo}`, x + bw / 2, y + 72);
+
+    ctx.fillStyle = c.unlocked ? "#cbd5e1" : "#475569";
+    ctx.font = "600 22px Inter, sans-serif";
+    ctx.fillText(c.unlocked ? "✓ Desbloqueada" : c.desc, x + bw / 2, y + 118);
+  });
+
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "600 28px Inter, sans-serif";
+  ctx.fillText(`Função principal: ${dados.principal}`, W / 2, 1520);
+
+  ctx.fillStyle = "#64748b";
+  ctx.font = "600 25px Inter, sans-serif";
+  ctx.fillText("Paróquia São João Batista • PASCOM", W / 2, 1785);
+
+  ctx.textAlign = "left";
+  document.getElementById("art-preview").src = canvas.toDataURL("image/png");
   abrirModal("modal-arte");
 }
 
-// --- 7. MODAIS E EVENTOS ---
+// --- 7. NAVEGAÇÃO, MODAIS E EVENTOS ---
 function abrirModal(id) {
   document.getElementById(id).classList.add("open");
 }
@@ -801,48 +1385,120 @@ function fecharModal(id) {
   document.getElementById(id).classList.remove("open");
 }
 
-document.querySelectorAll("[data-close]").forEach(btn => {
-  btn.addEventListener("click", () => fecharModal(btn.dataset.close));
-});
+function mudarAba(destino) {
+  if (destino === "perfil") {
+    if (agenteAtual && agentePin) abrirPassaporte();
+    else abrirModal("modal-login");
+    return;
+  }
 
-document.getElementById("btn-user").addEventListener("click", () => {
-  if (agenteAtual && agentePin) abrirPassaporte();
-  else abrirModal("modal-login");
-});
+  if (destino === "coord" && !isCoordenador && !coordPinSalvo) {
+    abrirModal("modal-coord-pin");
+    setTimeout(() => document.getElementById("input-coord-pin")?.focus(), 100);
+    return;
+  }
 
-document.getElementById("btn-salvar-agente").addEventListener("click", realizarLogin);
+  filtroAtual = destino;
 
-const inputPinEl = document.getElementById("input-pin");
-if (inputPinEl) {
-  inputPinEl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") realizarLogin();
+  document.querySelectorAll(".tab-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.filter === destino);
   });
+  document.querySelectorAll(".bottom-nav-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.nav === destino);
+  });
+
+  renderizarTudo();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+// Delegação de cliques para ações de card / hero / SOS
+document.addEventListener("click", (e) => {
+  const actionBtn = e.target.closest("[data-action][data-uid]");
+  if (actionBtn) {
+    enviarAcao(actionBtn.dataset.uid, actionBtn.dataset.action, actionBtn);
+    return;
+  }
+
+  const closeBtn = e.target.closest("[data-close]");
+  if (closeBtn) {
+    fecharModal(closeBtn.dataset.close);
+    return;
+  }
+
+  if (e.target.classList.contains("modal-backdrop")) {
+    e.target.classList.remove("open");
+  }
+});
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => mudarAba(btn.dataset.filter));
+});
+
+document.querySelectorAll(".bottom-nav-btn").forEach(btn => {
+  btn.addEventListener("click", () => mudarAba(btn.dataset.nav));
+});
+
+document.getElementById("btn-user").addEventListener("click", () => mudarAba("perfil"));
+document.getElementById("btn-salvar-agente").addEventListener("click", realizarLogin);
+document.getElementById("input-pin").addEventListener("keydown", e => { if (e.key === "Enter") realizarLogin(); });
+
+document.getElementById("btn-desbloquear-coord").addEventListener("click", desbloquearCoordenador);
+document.getElementById("input-coord-pin").addEventListener("keydown", e => { if (e.key === "Enter") desbloquearCoordenador(); });
+document.getElementById("btn-enviar-comunicado").addEventListener("click", enviarComunicadoPush);
+
+document.getElementById("btn-bloquear-coord").addEventListener("click", () => {
+  coordPinSalvo = "";
+  sessionStorage.removeItem("pascom_sjb_coord_pin");
+  if (localStorage.getItem("pascom_sjb_coord") !== "1") isCoordenador = false;
+  mudarAba("todas");
+  mostrarToast("🔒 Painel da coordenação bloqueado.");
+});
 
 document.getElementById("btn-trocar-agente").addEventListener("click", () => {
   fecharModal("modal-passaporte");
   document.getElementById("input-agente").value = agenteAtual;
-  if (inputPinEl) inputPinEl.value = "";
+  document.getElementById("input-pin").value = "";
   abrirModal("modal-login");
 });
 
-document.querySelectorAll(".tab-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    filtroAtual = btn.dataset.filter;
-    renderizarCards();
-  });
+document.getElementById("btn-sair-conta").addEventListener("click", () => {
+  limparSessaoLocal();
+  fecharModal("modal-passaporte");
+  mudarAba("todas");
+  mostrarToast("Sessão encerrada.");
 });
 
 document.getElementById("btn-refresh").addEventListener("click", () => carregarEscala({ forcarRender: true }));
-document.getElementById("btn-arte").addEventListener("click", gerarArteWhatsApp);
+document.getElementById("btn-arte").addEventListener("click", () => gerarArteEscala(formatoArteAtual));
+document.getElementById("btn-gerar-story-perfil").addEventListener("click", gerarCardStoryPerfil);
+
+document.querySelectorAll("[data-art-format]").forEach(btn => {
+  btn.addEventListener("click", () => gerarArteEscala(btn.dataset.artFormat));
+});
 
 document.getElementById("btn-baixar-arte").addEventListener("click", () => {
   const link = document.createElement("a");
-  link.download = "escala-pascom-sjb.png";
+  link.download = modoArteAtual === "perfil"
+    ? `passaporte-pascom-${normalizarTxt(agenteAtual)}.png`
+    : `escala-pascom-${formatoArteAtual}.png`;
   link.href = document.getElementById("art-preview").src;
   link.click();
+});
+
+document.getElementById("btn-compartilhar-arte").addEventListener("click", async () => {
+  const dataUrl = document.getElementById("art-preview").src;
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const file = new File([blob], "pascom-sjb.png", { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "PASCOM São João Batista" });
+    } else {
+      document.getElementById("btn-baixar-arte").click();
+    }
+  } catch (err) {
+    if (err.name !== "AbortError") document.getElementById("btn-baixar-arte").click();
+  }
 });
 
 // Inicialização principal
@@ -858,13 +1514,8 @@ const ONESIGNAL_SAFARI_WEB_ID = "web.onesignal.auto.2510e921-2066-4b3b-be25-8e0e
 function atualizarBotaoNotificacao(ativo) {
   const btn = document.getElementById("btn-notificacoes");
   if (!btn) return;
-  if (ativo) {
-    btn.textContent = "🔔 Alertas ativos";
-    btn.style.opacity = "0.75";
-  } else {
-    btn.textContent = "🔔 Ativar alertas";
-    btn.style.opacity = "1";
-  }
+  btn.classList.toggle("active-alert", Boolean(ativo));
+  btn.innerHTML = ativo ? `🔔 <span>Ativos</span>` : `🔔 <span>Alertas</span>`;
 }
 
 function inicializarOneSignal() {
@@ -884,51 +1535,42 @@ function inicializarOneSignal() {
     });
 
     atualizarBotaoNotificacao(OneSignal.User.PushSubscription.optedIn);
-
-    OneSignal.User.PushSubscription.addEventListener("change", (ev) => {
+    OneSignal.User.PushSubscription.addEventListener("change", ev => {
       atualizarBotaoNotificacao(ev.current.optedIn);
     });
   });
 }
 
-const btnNotif = document.getElementById("btn-notificacoes");
-if (btnNotif) {
-  btnNotif.addEventListener("click", () => {
-    const ehIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-    const ehStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      window.navigator.standalone === true;
+document.getElementById("btn-notificacoes").addEventListener("click", () => {
+  const ehIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const ehStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 
-    if (ehIOS && !ehStandalone) {
-      mostrarToast("No iPhone, adicione o site à Tela de Início e abra pelo ícone para ativar alertas.");
+  if (ehIOS && !ehStandalone) {
+    mostrarToast("No iPhone, adicione à Tela de Início pelo Safari e abra pelo ícone.");
+    return;
+  }
+  if ("Notification" in window && Notification.permission === "denied") {
+    mostrarToast("Notificações bloqueadas nas configurações do navegador.");
+    return;
+  }
+  if (!window.OneSignalDeferred) {
+    mostrarToast("Carregando alertas... tente novamente em alguns segundos.");
+    return;
+  }
+
+  window.OneSignalDeferred.push(async function (OneSignal) {
+    if (OneSignal.User.PushSubscription.optedIn) {
+      atualizarBotaoNotificacao(true);
+      mostrarToast("🔔 Os alertas da PASCOM já estão ativos neste aparelho!");
       return;
     }
-
-    if ("Notification" in window && Notification.permission === "denied") {
-      mostrarToast("Notificações bloqueadas neste aparelho. Libere nas configurações do navegador.");
-      return;
+    await OneSignal.Notifications.requestPermission();
+    if (OneSignal.Notifications.permission) {
+      await OneSignal.User.PushSubscription.optIn();
+      atualizarBotaoNotificacao(true);
+      mostrarToast("🔔 Alertas ativados com sucesso!");
     }
-
-    if (!window.OneSignalDeferred) {
-      mostrarToast("Serviço de alertas carregando. Tente novamente em alguns segundos.");
-      return;
-    }
-
-    window.OneSignalDeferred.push(async function (OneSignal) {
-      if (OneSignal.User.PushSubscription.optedIn) {
-        atualizarBotaoNotificacao(true);
-        mostrarToast("🔔 Os alertas de SOS já estão ativos neste aparelho!");
-        return;
-      }
-
-      await OneSignal.Notifications.requestPermission();
-      if (OneSignal.Notifications.permission) {
-        await OneSignal.User.PushSubscription.optIn();
-        atualizarBotaoNotificacao(true);
-        mostrarToast("🔔 Alertas de SOS ativados neste celular!");
-      }
-    });
   });
-}
+});
 
 inicializarOneSignal();
