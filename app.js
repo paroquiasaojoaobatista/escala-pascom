@@ -694,7 +694,89 @@ document.getElementById("btn-baixar-arte").addEventListener("click", () => {
   link.click();
 });
 
-// Inicialização
+// Inicialização principal
 aplicarTemaLiturgico();
 atualizarBotaoUsuario();
 carregarEscala();
+
+// --- 8. NOTIFICAÇÕES PUSH (ONESIGNAL) ---
+const ONESIGNAL_APP_ID = "52d59593-12c8-45f4-8cad-9a023d93d74c";
+const ONESIGNAL_SAFARI_WEB_ID = "web.onesignal.auto.2510e921-2066-4b3b-be25-8e0e09bd836c";
+
+function atualizarBotaoNotificacao(ativo) {
+  const btn = document.getElementById("btn-notificacoes");
+  if (!btn) return;
+  if (ativo) {
+    btn.textContent = "🔔 Alertas ativos";
+    btn.style.opacity = "0.75";
+  } else {
+    btn.textContent = "🔔 Ativar alertas";
+    btn.style.opacity = "1";
+  }
+}
+
+function inicializarOneSignal() {
+  const basePath = window.location.pathname.endsWith("/")
+    ? window.location.pathname
+    : window.location.pathname.replace(/\/[^/]*$/, "/");
+  const swPath = `${basePath.replace(/^\//, "")}OneSignalSDKWorker.js`;
+
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  window.OneSignalDeferred.push(async function (OneSignal) {
+    await OneSignal.init({
+      appId: ONESIGNAL_APP_ID,
+      safari_web_id: ONESIGNAL_SAFARI_WEB_ID,
+      serviceWorkerPath: swPath,
+      serviceWorkerParam: { scope: basePath },
+      notifyButton: { enable: false }
+    });
+
+    atualizarBotaoNotificacao(OneSignal.User.PushSubscription.optedIn);
+
+    OneSignal.User.PushSubscription.addEventListener("change", (ev) => {
+      atualizarBotaoNotificacao(ev.current.optedIn);
+    });
+  });
+}
+
+const btnNotif = document.getElementById("btn-notificacoes");
+if (btnNotif) {
+  btnNotif.addEventListener("click", () => {
+    const ehIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const ehStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+
+    if (ehIOS && !ehStandalone) {
+      mostrarToast("No iPhone, adicione o site à Tela de Início e abra pelo ícone para ativar alertas.");
+      return;
+    }
+
+    if ("Notification" in window && Notification.permission === "denied") {
+      mostrarToast("Notificações bloqueadas neste aparelho. Libere nas configurações do navegador.");
+      return;
+    }
+
+    if (!window.OneSignalDeferred) {
+      mostrarToast("Serviço de alertas carregando. Tente novamente em alguns segundos.");
+      return;
+    }
+
+    window.OneSignalDeferred.push(async function (OneSignal) {
+      if (OneSignal.User.PushSubscription.optedIn) {
+        atualizarBotaoNotificacao(true);
+        mostrarToast("🔔 Os alertas de SOS já estão ativos neste aparelho!");
+        return;
+      }
+
+      await OneSignal.Notifications.requestPermission();
+      if (OneSignal.Notifications.permission) {
+        await OneSignal.User.PushSubscription.optIn();
+        atualizarBotaoNotificacao(true);
+        mostrarToast("🔔 Alertas de SOS ativados neste celular!");
+      }
+    });
+  });
+}
+
+inicializarOneSignal();
