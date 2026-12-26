@@ -1,7 +1,7 @@
 // =========================================================
 // COLE AQUI O SEU LINK "/exec" ATUAL DO APPS SCRIPT
 // =========================================================
-const API_URL = "https://script.google.com/macros/s/AKfycbyc1mevKdJP9XGxlZEdFeJl51ACwDzMP1haONEcQsnMCqjoErfPsyyoOI_GTdXXZUHF/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbxKQGAySTWnlJwSCoDiEa63POQYsVl-RryLNFnX2JA7WI7GZOs8N8KduDbWckoHgAph/exec";
 
 // Tempo (em horas) após o início da celebração para ela sair da tela
 const HORAS_POS_CELEBRACAO = 2;
@@ -10,9 +10,11 @@ const HORAS_POS_CELEBRACAO = 2;
 const INTERVALO_ATUALIZACAO_MS = 30000;
 
 let escalaData = [];
+let agentesOficiais = [];
 let filtroAtual = "todas";
 let filtroFuncaoAtual = "todas";
-let agenteAtual = localStorage.getItem("pascom_sjb_agente") || "";
+let agentePin = localStorage.getItem("pascom_sjb_pin") || "";
+let agenteAtual = agentePin ? (localStorage.getItem("pascom_sjb_agente") || "") : "";
 let countdownTimer = null;
 let autoRefreshTimer = null;
 let apiComColunaLocal = false;
@@ -80,6 +82,13 @@ function mostrarToast(msg) {
   toast.textContent = msg;
   toast.classList.add("show");
   setTimeout(() => toast.classList.remove("show"), 3200);
+}
+
+function limparSessaoLocal() {
+  agenteAtual = "";
+  agentePin = "";
+  localStorage.removeItem("pascom_sjb_agente");
+  localStorage.removeItem("pascom_sjb_pin");
 }
 
 function formatarNomeFuncao(texto) {
@@ -285,6 +294,7 @@ async function carregarEscala(opcoes = {}) {
     if (!json.ok) throw new Error(json.error || "Erro ao ler planilha");
 
     apiComColunaLocal = false;
+    agentesOficiais = Array.isArray(json.agentes) ? json.agentes : [];
     const novaLista = expandirItensPorFuncao(json.escala || []);
     const novoHash = gerarHashEscala(novaLista);
     const houveMudanca = novoHash !== ultimoHashEscala;
@@ -333,10 +343,63 @@ function iniciarAtualizacaoAutomatica() {
   window.addEventListener("online", sincronizarEmSegundoPlano);
 }
 
+async function realizarLogin() {
+  const inputAgente = document.getElementById("input-agente");
+  const inputPin = document.getElementById("input-pin");
+  const btnSalvar = document.getElementById("btn-salvar-agente");
+
+  const nome = (inputAgente ? inputAgente.value : "").trim();
+  const pin = (inputPin ? inputPin.value : "").trim();
+
+  if (!nome) {
+    mostrarToast("Digite seu nome para continuar.");
+    return;
+  }
+  if (!pin) {
+    mostrarToast("Digite seu PIN de acesso.");
+    if (inputPin) inputPin.focus();
+    return;
+  }
+
+  const textoOriginal = btnSalvar.textContent;
+  btnSalvar.disabled = true;
+  btnSalvar.textContent = "Verificando...";
+
+  try {
+    const resp = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ acao: "login", agente: nome, pin })
+    });
+    const json = await resp.json();
+
+    if (!json.ok) {
+      mostrarToast(json.error || "Nome ou PIN incorreto.");
+      return;
+    }
+
+    agenteAtual = json.agente || nome;
+    agentePin = pin;
+    localStorage.setItem("pascom_sjb_agente", agenteAtual);
+    localStorage.setItem("pascom_sjb_pin", agentePin);
+
+    if (inputPin) inputPin.value = "";
+    fecharModal("modal-login");
+    renderizarTudo();
+    mostrarToast(`Bem-vindo(a), ${agenteAtual}!`);
+  } catch (err) {
+    mostrarToast("Erro ao validar PIN. Tente novamente.");
+    console.error(err);
+  } finally {
+    btnSalvar.disabled = false;
+    btnSalvar.textContent = textoOriginal;
+  }
+}
+
 async function enviarAcao(uid, acao, btnEl) {
-  if (!agenteAtual) {
+  if (!agenteAtual || !agentePin) {
     abrirModal("modal-login");
-    mostrarToast("Informe seu nome primeiro.");
+    mostrarToast("Entre com seu nome e PIN primeiro.");
     return;
   }
 
@@ -375,6 +438,7 @@ async function enviarAcao(uid, acao, btnEl) {
         linha: item.linha,
         acao,
         agente: agenteAtual,
+        pin: agentePin,
         funcao: item.funcao,
         data: item.data,
         horario: item.horario,
@@ -387,7 +451,13 @@ async function enviarAcao(uid, acao, btnEl) {
 
     if (!json.ok) {
       mostrarToast(json.error || "Falha ao salvar.");
-      await carregarEscala({ silencioso: true, forcarRender: true });
+      if (json.authError) {
+        limparSessaoLocal();
+        renderizarTudo();
+        abrirModal("modal-login");
+      } else {
+        await carregarEscala({ silencioso: true, forcarRender: true });
+      }
       return;
     }
 
@@ -411,7 +481,12 @@ async function enviarAcao(uid, acao, btnEl) {
 // --- 4. RENDERIZAÇÃO DAS TELAS ---
 function preencherSugestoesAgentes() {
   const datalist = document.getElementById("lista-agentes");
-  const nomes = [...new Set(escalaData.map(i => i.agente).filter(Boolean))].sort();
+  const nomes = [
+    ...new Set([
+      ...agentesOficiais,
+      ...escalaData.map(i => i.agente)
+    ].filter(Boolean))
+  ].sort((a, b) => a.localeCompare(b, "pt-BR"));
   datalist.innerHTML = nomes.map(n => `<option value="${n}"></option>`).join("");
 }
 
@@ -731,26 +806,23 @@ document.querySelectorAll("[data-close]").forEach(btn => {
 });
 
 document.getElementById("btn-user").addEventListener("click", () => {
-  if (agenteAtual) abrirPassaporte();
+  if (agenteAtual && agentePin) abrirPassaporte();
   else abrirModal("modal-login");
 });
 
-document.getElementById("btn-salvar-agente").addEventListener("click", () => {
-  const nome = document.getElementById("input-agente").value.trim();
-  if (!nome) {
-    mostrarToast("Digite seu nome para continuar.");
-    return;
-  }
-  agenteAtual = nome;
-  localStorage.setItem("pascom_sjb_agente", nome);
-  fecharModal("modal-login");
-  renderizarTudo();
-  mostrarToast(`Bem-vindo(a), ${nome}!`);
-});
+document.getElementById("btn-salvar-agente").addEventListener("click", realizarLogin);
+
+const inputPinEl = document.getElementById("input-pin");
+if (inputPinEl) {
+  inputPinEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") realizarLogin();
+  });
+}
 
 document.getElementById("btn-trocar-agente").addEventListener("click", () => {
   fecharModal("modal-passaporte");
   document.getElementById("input-agente").value = agenteAtual;
+  if (inputPinEl) inputPinEl.value = "";
   abrirModal("modal-login");
 });
 
