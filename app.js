@@ -72,22 +72,25 @@ function mostrarToast(msg) {
   const toast = document.getElementById("toast");
   toast.textContent = msg;
   toast.classList.add("show");
-  setTimeout(() => toast.classList.remove("show"), 3000);
+  setTimeout(() => toast.classList.remove("show"), 3200);
 }
 
 function formatarNomeFuncao(texto) {
   const limpo = String(texto || "").trim();
   if (!limpo) return "";
-  const lower = limpo.toLowerCase();
+  const lower = limpo
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 
   if (lower === "pascom") return "PASCOM";
   if (lower === "story" || lower === "stories") return "Stories";
   if (lower === "foto" || lower === "fotos") return "Fotos";
   if (lower === "reel" || lower === "reels") return "Reels";
   if (lower === "postagem" || lower === "postagens") return "Postagens";
-  if (lower === "transmissao" || lower === "transmissão") return "Transmissão";
-  if (lower === "video" || lower === "vídeo") return "Vídeo";
-  if (lower === "projecao" || lower === "projeção") return "Projeção";
+  if (lower === "transmissao") return "Transmissão";
+  if (lower === "video") return "Vídeo";
+  if (lower === "projecao") return "Projeção";
 
   return limpo.charAt(0).toUpperCase() + limpo.slice(1).toLowerCase();
 }
@@ -210,6 +213,7 @@ function expandirItensPorFuncao(lista) {
     funcoes.forEach((f, idx) => {
       resultado.push({
         ...item,
+        uid: `${item.linha}_${idx}`,
         funcao: f,
         subIndice: idx
       });
@@ -254,7 +258,7 @@ async function carregarEscala() {
   }
 }
 
-async function enviarAcao(linha, acao, btnEl) {
+async function enviarAcao(uid, acao, btnEl) {
   if (!agenteAtual) {
     abrirModal("modal-login");
     mostrarToast("Informe seu nome primeiro.");
@@ -266,8 +270,17 @@ async function enviarAcao(linha, acao, btnEl) {
     return;
   }
 
+  const item = escalaData.find(i => i.uid === uid);
+  if (!item) {
+    mostrarToast("Escala desatualizada. Atualizando...");
+    await carregarEscala();
+    return;
+  }
+
   if (acao === "sos") {
-    const confirmou = window.confirm("Deseja abrir pedido de substituição (SOS) para esta escala?");
+    const confirmou = window.confirm(
+      `Deseja abrir pedido de substituição (SOS) para ${item.funcao} em ${item.celebracao} (${item.data} às ${item.horario})?`
+    );
     if (!confirmou) return;
   }
 
@@ -281,15 +294,29 @@ async function enviarAcao(linha, acao, btnEl) {
     const resp = await fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ linha, acao, agente: agenteAtual })
+      body: JSON.stringify({
+        linha: item.linha,
+        acao,
+        agente: agenteAtual,
+        funcao: item.funcao,
+        data: item.data,
+        horario: item.horario,
+        celebracao: item.celebracao,
+        local: item.local,
+        agenteOriginal: item.agente
+      })
     });
     const json = await resp.json();
 
-    if (!json.ok) throw new Error(json.error || "Falha ao salvar");
+    if (!json.ok) {
+      mostrarToast(json.error || "Falha ao salvar.");
+      await carregarEscala();
+      return;
+    }
 
-    if (acao === "confirmar") mostrarToast("✅ Presença confirmada!");
-    if (acao === "sos") mostrarToast("🆘 Vaga aberta em SOS!");
-    if (acao === "assumir") mostrarToast("🙌 Missão assumida com sucesso!");
+    if (acao === "confirmar") mostrarToast(`✅ ${item.funcao} confirmada!`);
+    if (acao === "sos") mostrarToast(`🆘 Vaga de ${item.funcao} aberta em SOS!`);
+    if (acao === "assumir") mostrarToast(`🙌 Você assumiu ${item.funcao}!`);
 
     await carregarEscala();
   } catch (err) {
@@ -385,7 +412,7 @@ function renderizarSOS() {
           ${iconeFuncao(item.funcao)} ${item.funcao}${item.local ? ` • 📍 ${item.local}` : ""} • Era de: ${item.agente || "—"}
         </div>
       </div>
-      <button class="btn btn-assume" onclick="enviarAcao(${item.linha}, 'assumir', this)">
+      <button class="btn btn-assume" onclick="enviarAcao('${item.uid}', 'assumir', this)">
         🙋‍♂️ Eu assumo!
       </button>
     </div>
@@ -472,4 +499,202 @@ function renderizarCards() {
 
   grid.innerHTML = lista.map(item => {
     const ehMinha = agenteAtual && mesmoAgente(item.agente, agenteAtual);
-    let
+    let botoes = "";
+
+    if (item.status === "SOS") {
+      botoes = `<button class="btn btn-assume" onclick="enviarAcao('${item.uid}', 'assumir', this)">🙋‍♂️ Assumir missão</button>`;
+    } else if (ehMinha) {
+      if (item.status !== "CONFIRMADO") {
+        botoes += `<button class="btn btn-primary" onclick="enviarAcao('${item.uid}', 'confirmar', this)">✅ Confirmar</button>`;
+      }
+      botoes += `<button class="btn btn-sos" onclick="enviarAcao('${item.uid}', 'sos', this)">🆘 Substituição</button>`;
+    }
+
+    return `
+      <article class="card ${ehMinha ? "is-mine" : ""}">
+        <div>
+          <div class="card-top">
+            <span class="date-chip">📅 ${item.data} • ${item.horario}</span>
+            <span class="status-badge status-${item.status}">${item.status}</span>
+          </div>
+          <h3 class="card-title" style="margin-top: 0.65rem;">${item.celebracao}</h3>
+          ${item.local ? `<div style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 0.35rem;">📍 ${item.local}</div>` : ""}
+          ${renderizarChipFuncao(item.funcao)}
+        </div>
+
+        <div class="card-agente">
+          <strong>Agente:</strong> ${item.agente || "A definir"}
+        </div>
+
+        ${botoes ? `<div class="card-actions">${botoes}</div>` : ""}
+      </article>
+    `;
+  }).join("");
+}
+
+function renderizarTudo() {
+  atualizarBotaoUsuario();
+  renderizarProximaMissao();
+  renderizarSOS();
+  renderizarFiltroFuncoes();
+  renderizarCards();
+}
+
+// --- 5. PASSAPORTE DO AGENTE (CONTA TODO O HISTÓRICO) ---
+function abrirPassaporte() {
+  const minhas = escalaData.filter(i => mesmoAgente(i.agente, agenteAtual));
+  const confirmadas = minhas.filter(i => i.status === "CONFIRMADO").length;
+
+  const contagem = {};
+  minhas.forEach(i => {
+    if (i.funcao && i.funcao !== "PASCOM") {
+      contagem[i.funcao] = (contagem[i.funcao] || 0) + 1;
+    }
+  });
+  const principal = Object.entries(contagem).sort((a, b) => b[1] - a[1])[0];
+
+  let selo = "🌱 Agente em Missão";
+  if (confirmadas >= 8) selo = "⭐ Pilar da PASCOM";
+  else if (confirmadas >= 3) selo = "🔥 Comunicador Ativo";
+
+  document.getElementById("passport-name").textContent = agenteAtual;
+  document.getElementById("passport-funcao").textContent = `Função principal: ${principal ? `${iconeFuncao(principal[0])} ${principal[0]}` : "—"}`;
+  document.getElementById("passport-rank").textContent = selo;
+  document.getElementById("stat-total").textContent = minhas.length;
+  document.getElementById("stat-confirmadas").textContent = confirmadas;
+
+  abrirModal("modal-passaporte");
+}
+
+// --- 6. GERADOR DE ARTE DA ESCALA (PNG PARA WHATSAPP) ---
+function gerarArteWhatsApp() {
+  const itens = obterEscalaAtiva().slice(0, 12);
+  if (itens.length === 0) {
+    mostrarToast("Não há escalas futuras para gerar a arte.");
+    return;
+  }
+
+  const canvas = document.getElementById("art-canvas");
+  const ctx = canvas.getContext("2d");
+
+  const W = 1080;
+  const H = Math.max(1150, 380 + itens.length * 98);
+  canvas.width = W;
+  canvas.height = H;
+
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#10b981";
+
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, W, 18);
+
+  ctx.fillStyle = accent;
+  ctx.font = "bold 28px Inter, sans-serif";
+  ctx.fillText("PASCOM • PARÓQUIA SÃO JOÃO BATISTA", 70, 95);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "800 54px Inter, sans-serif";
+  ctx.fillText("ESCALA DE SERVIÇO", 70, 165);
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "500 26px Inter, sans-serif";
+  ctx.fillText(document.getElementById("liturgia-label").textContent, 70, 210);
+
+  let y = 275;
+  itens.forEach(item => {
+    ctx.fillStyle = "#121826";
+    ctx.fillRect(60, y, W - 120, 82);
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(60, y, 8, 82);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 25px Inter, sans-serif";
+    const localStr = item.local ? ` (${item.local})` : "";
+    const tituloLinha = truncarTextoCanvas(
+      ctx,
+      `${item.data} • ${item.horario} — ${item.celebracao}${localStr}`,
+      W - 180
+    );
+    ctx.fillText(tituloLinha, 90, y + 34);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "500 22px Inter, sans-serif";
+    const statusTxt = item.status === "SOS" ? "🆘 VAGA ABERTA" : item.agente;
+    const subLinha = truncarTextoCanvas(ctx, `${item.funcao}: ${statusTxt}`, W - 180);
+    ctx.fillText(subLinha, 90, y + 66);
+
+    y += 98;
+  });
+
+  ctx.fillStyle = "#64748b";
+  ctx.font = "500 22px Inter, sans-serif";
+  ctx.fillText("Portal Exclusivo PASCOM SJB • Servir com alegria na comunicação", 70, H - 45);
+
+  const dataUrl = canvas.toDataURL("image/png");
+  document.getElementById("art-preview").src = dataUrl;
+  abrirModal("modal-arte");
+}
+
+// --- 7. MODAIS E EVENTOS ---
+function abrirModal(id) {
+  document.getElementById(id).classList.add("open");
+}
+
+function fecharModal(id) {
+  document.getElementById(id).classList.remove("open");
+}
+
+document.querySelectorAll("[data-close]").forEach(btn => {
+  btn.addEventListener("click", () => fecharModal(btn.dataset.close));
+});
+
+document.getElementById("btn-user").addEventListener("click", () => {
+  if (agenteAtual) abrirPassaporte();
+  else abrirModal("modal-login");
+});
+
+document.getElementById("btn-salvar-agente").addEventListener("click", () => {
+  const nome = document.getElementById("input-agente").value.trim();
+  if (!nome) {
+    mostrarToast("Digite seu nome para continuar.");
+    return;
+  }
+  agenteAtual = nome;
+  localStorage.setItem("pascom_sjb_agente", nome);
+  fecharModal("modal-login");
+  renderizarTudo();
+  mostrarToast(`Bem-vindo(a), ${nome}!`);
+});
+
+document.getElementById("btn-trocar-agente").addEventListener("click", () => {
+  fecharModal("modal-passaporte");
+  document.getElementById("input-agente").value = agenteAtual;
+  abrirModal("modal-login");
+});
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    filtroAtual = btn.dataset.filter;
+    renderizarCards();
+  });
+});
+
+document.getElementById("btn-refresh").addEventListener("click", carregarEscala);
+document.getElementById("btn-arte").addEventListener("click", gerarArteWhatsApp);
+
+document.getElementById("btn-baixar-arte").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.download = "escala-pascom-sjb.png";
+  link.href = document.getElementById("art-preview").src;
+  link.click();
+});
+
+// Inicialização
+aplicarTemaLiturgico();
+atualizarBotaoUsuario();
+carregarEscala();
