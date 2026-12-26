@@ -6,12 +6,19 @@ const API_URL = "https://script.google.com/macros/s/AKfycbyBagdML7RZdx7lSzp3dtlp
 // Tempo (em horas) após o início da celebração para ela sair da tela
 const HORAS_POS_CELEBRACAO = 2;
 
+// Intervalo da atualização automática silenciosa (30 segundos)
+const INTERVALO_ATUALIZACAO_MS = 30000;
+
 let escalaData = [];
 let filtroAtual = "todas";
 let filtroFuncaoAtual = "todas";
 let agenteAtual = localStorage.getItem("pascom_sjb_agente") || "";
 let countdownTimer = null;
+let autoRefreshTimer = null;
 let apiComColunaLocal = false;
+let carregandoEscala = false;
+let enviandoAcao = false;
+let ultimoHashEscala = "";
 
 // --- 1. TEMA LITÚRGICO DINÂMICO ---
 function calcularPascoa(ano) {
@@ -222,6 +229,23 @@ function expandirItensPorFuncao(lista) {
   return resultado;
 }
 
+function gerarHashEscala(lista) {
+  return JSON.stringify(
+    lista.map(i => [
+      i.linha,
+      i.uid,
+      i.data,
+      i.horario,
+      i.local,
+      i.celebracao,
+      i.agente,
+      i.funcao,
+      i.status,
+      ehFuturaOuAtiva(i)
+    ])
+  );
+}
+
 function truncarTextoCanvas(ctx, texto, maxLargura) {
   if (ctx.measureText(texto).width <= maxLargura) return texto;
   let cortado = texto;
@@ -232,30 +256,81 @@ function truncarTextoCanvas(ctx, texto, maxLargura) {
 }
 
 // --- 3. COMUNICAÇÃO COM A PLANILHA ---
-async function carregarEscala() {
+async function carregarEscala(opcoes = {}) {
+  const { silencioso = false, forcarRender = false } = opcoes;
   const grid = document.getElementById("escala-grid");
-  grid.innerHTML = `<div class="empty-state">Atualizando escala da PASCOM...</div>`;
+  const btnRefresh = document.getElementById("btn-refresh");
 
   if (!API_URL) {
     grid.innerHTML = `<div class="empty-state">Cole o link do Apps Script na variável <strong>API_URL</strong> no arquivo <code>app.js</code>.</div>`;
     return;
   }
 
+  if (carregandoEscala) return;
+  carregandoEscala = true;
+
+  if (!silencioso && escalaData.length === 0) {
+    grid.innerHTML = `<div class="empty-state">Atualizando escala da PASCOM...</div>`;
+  }
+  if (!silencioso && btnRefresh) {
+    btnRefresh.disabled = true;
+    btnRefresh.textContent = "↻ Atualizando...";
+  }
+
   try {
     const sep = API_URL.includes("?") ? "&" : "?";
-    const resp = await fetch(`${API_URL}${sep}t=${Date.now()}`);
+    const resp = await fetch(`${API_URL}${sep}t=${Date.now()}`, { cache: "no-store" });
     const json = await resp.json();
 
     if (!json.ok) throw new Error(json.error || "Erro ao ler planilha");
 
     apiComColunaLocal = false;
-    escalaData = expandirItensPorFuncao(json.escala || []);
-    preencherSugestoesAgentes();
-    renderizarTudo();
+    const novaLista = expandirItensPorFuncao(json.escala || []);
+    const novoHash = gerarHashEscala(novaLista);
+    const houveMudanca = novoHash !== ultimoHashEscala;
+
+    escalaData = novaLista;
+
+    if (houveMudanca || forcarRender || !silencioso) {
+      ultimoHashEscala = novoHash;
+      preencherSugestoesAgentes();
+      renderizarTudo();
+    }
   } catch (err) {
-    grid.innerHTML = `<div class="empty-state">Não foi possível carregar a escala.<br><small>Verifique se o link do Apps Script foi colado corretamente no app.js.</small></div>`;
+    if (!silencioso) {
+      if (escalaData.length === 0) {
+        grid.innerHTML = `<div class="empty-state">Não foi possível carregar a escala.<br><small>Verifique se o link do Apps Script foi colado corretamente no app.js.</small></div>`;
+      } else {
+        mostrarToast("Não foi possível atualizar agora. Tentando novamente em breve.");
+      }
+    }
     console.error(err);
+  } finally {
+    carregandoEscala = false;
+    if (!silencioso && btnRefresh) {
+      btnRefresh.disabled = false;
+      btnRefresh.textContent = "↻ Atualizar";
+    }
   }
+}
+
+function sincronizarEmSegundoPlano() {
+  if (document.visibilityState !== "visible" || enviandoAcao || !API_URL) return;
+  carregarEscala({ silencioso: true });
+}
+
+function iniciarAtualizacaoAutomatica() {
+  if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+  autoRefreshTimer = setInterval(sincronizarEmSegundoPlano, INTERVALO_ATUALIZACAO_MS);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      sincronizarEmSegundoPlano();
+    }
+  });
+
+  window.addEventListener("focus", sincronizarEmSegundoPlano);
+  window.addEventListener("online", sincronizarEmSegundoPlano);
 }
 
 async function enviarAcao(uid, acao, btnEl) {
@@ -273,7 +348,7 @@ async function enviarAcao(uid, acao, btnEl) {
   const item = escalaData.find(i => i.uid === uid);
   if (!item) {
     mostrarToast("Escala desatualizada. Atualizando...");
-    await carregarEscala();
+    await carregarEscala({ forcarRender: true });
     return;
   }
 
@@ -289,6 +364,8 @@ async function enviarAcao(uid, acao, btnEl) {
     btnEl.disabled = true;
     btnEl.textContent = "Salvando...";
   }
+
+  enviandoAcao = true;
 
   try {
     const resp = await fetch(API_URL, {
@@ -310,7 +387,7 @@ async function enviarAcao(uid, acao, btnEl) {
 
     if (!json.ok) {
       mostrarToast(json.error || "Falha ao salvar.");
-      await carregarEscala();
+      await carregarEscala({ silencioso: true, forcarRender: true });
       return;
     }
 
@@ -318,7 +395,7 @@ async function enviarAcao(uid, acao, btnEl) {
     if (acao === "sos") mostrarToast(`🆘 Vaga de ${item.funcao} aberta em SOS!`);
     if (acao === "assumir") mostrarToast(`🙌 Você assumiu ${item.funcao}!`);
 
-    await carregarEscala();
+    await carregarEscala({ silencioso: true, forcarRender: true });
   } catch (err) {
     mostrarToast("Erro ao salvar. Tente novamente.");
     if (btnEl) {
@@ -326,6 +403,8 @@ async function enviarAcao(uid, acao, btnEl) {
       btnEl.innerHTML = textoOriginal;
     }
     console.error(err);
+  } finally {
+    enviandoAcao = false;
   }
 }
 
@@ -684,7 +763,7 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
   });
 });
 
-document.getElementById("btn-refresh").addEventListener("click", carregarEscala);
+document.getElementById("btn-refresh").addEventListener("click", () => carregarEscala({ forcarRender: true }));
 document.getElementById("btn-arte").addEventListener("click", gerarArteWhatsApp);
 
 document.getElementById("btn-baixar-arte").addEventListener("click", () => {
@@ -698,6 +777,7 @@ document.getElementById("btn-baixar-arte").addEventListener("click", () => {
 aplicarTemaLiturgico();
 atualizarBotaoUsuario();
 carregarEscala();
+iniciarAtualizacaoAutomatica();
 
 // --- 8. NOTIFICAÇÕES PUSH (ONESIGNAL) ---
 const ONESIGNAL_APP_ID = "52d59593-12c8-45f4-8cad-9a023d93d74c";
