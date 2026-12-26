@@ -1,7 +1,7 @@
 // =========================================================
 // COLE AQUI O SEU LINK "/exec" ATUAL DO APPS SCRIPT
 // =========================================================
-const API_URL = "https://script.google.com/macros/s/AKfycbyBagdML7RZdx7lSzp3dtlpH0RLEHD1dzmQiOXD-SwnGLO1X8vn4YzD1H9sfQOpG4M2/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbyc1mevKdJP9XGxlZEdFeJl51ACwDzMP1haONEcQsnMCqjoErfPsyyoOI_GTdXXZUHF/exec";
 
 // Tempo (em horas) após o início da celebração para ela sair da tela
 const HORAS_POS_CELEBRACAO = 2;
