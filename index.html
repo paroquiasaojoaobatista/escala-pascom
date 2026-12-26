@@ -2,92 +2,186 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#090d16" />
-  <title>PASCOM — Paróquia São João Batista</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>PASCOM • Paróquia São João Batista</title>
 
   <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="apple-touch-icon" href="logo.png" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PASCOM SJB" />
+
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css?v=20" />
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+  </div>
 
-  <!-- Cabeçalho -->
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- CABEÇALHO GLASS -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-mark">SJB</div>
-        <div>
-          <h1>PASCOM São João Batista</h1>
-          <div class="brand-sub">
+        <div class="brand-logo-wrap">
+          <img
+            src="logo.png"
+            alt="Brasão PASCOM"
+            class="brand-logo"
+            onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+          />
+          <span class="brand-fallback" style="display:none;">SJB</span>
+        </div>
+        <div class="brand-text">
+          <h1>PASCOM SJB</h1>
+          <div class="liturgia-pill">
             <span class="liturgia-dot"></span>
-            <span id="liturgia-label">Carregando tempo litúrgico...</span>
+            <span id="liturgia-label">Tempo Comum</span>
           </div>
         </div>
       </div>
 
-      <button class="user-pill" id="btn-user" type="button">
-        <span>👤</span>
-        <span id="user-name-label">Entrar</span>
-      </button>
+      <div class="topbar-actions">
+        <button id="btn-notificacoes" class="icon-pill" title="Alertas de SOS">🔔 <span>Alertas</span></button>
+        <button id="btn-arte" class="icon-pill" title="Gerar Arte da Escala">🎨 <span>Arte</span></button>
+        <button id="btn-refresh" class="icon-pill icon-only" title="Atualizar escala">↻</button>
+        <button id="btn-user" class="user-pill desktop-only">
+          <span class="user-dot"></span>
+          <span id="user-name-label">Entrar</span>
+        </button>
+      </div>
     </div>
   </header>
 
+  <!-- CONTEÚDO PRINCIPAL -->
   <main class="container">
+    <!-- HERO: PRÓXIMA MISSÃO -->
+    <section id="hero-mission" class="hero-card" style="display:none;">
+      <div class="hero-top">
+        <span class="hero-eyebrow">✨ SUA PRÓXIMA MISSÃO</span>
+        <div class="countdown-pill">
+          <span class="countdown-label">Faltam</span>
+          <strong id="countdown-value">--</strong>
+        </div>
+      </div>
+      <h2 id="hero-title" class="hero-title"></h2>
+      <p id="hero-meta" class="hero-meta"></p>
+      <div id="hero-actions" class="hero-actions"></div>
+    </section>
 
-    <!-- Cartão de Próxima Missão (Contagem Regressiva) -->
-    <section class="hero-mission" id="hero-mission" style="display: none;">
-      <div class="hero-tag">⚡ Sua Próxima Missão</div>
-      <div class="hero-grid">
+    <!-- FAIXA DE SOS ATIVOS -->
+    <section id="sos-section" class="sos-stack" style="display:none;"></section>
+
+    <!-- ABAS DESKTOP -->
+    <nav class="desktop-tabs" aria-label="Filtros principais">
+      <button class="tab-btn active" data-filter="todas">📅 Escala Completa</button>
+      <button class="tab-btn" data-filter="minhas">⭐ Minhas Missões</button>
+      <button class="tab-btn" data-filter="sos">
+        🆘 Vagas SOS <span id="sos-tab-badge" class="badge-counter" style="display:none;">0</span>
+      </button>
+      <button class="tab-btn" data-filter="coord">🛡️ Coordenação</button>
+    </nav>
+
+    <!-- FILTRO DE FUNÇÕES -->
+    <div id="funcao-filter-bar" class="funcao-bar" style="display:none;"></div>
+
+    <!-- GRADE DE CELEBRAÇÕES AGRUPADAS -->
+    <section id="escala-grid" class="celebration-grid" aria-live="polite"></section>
+
+    <!-- MODO COORDENADOR -->
+    <section id="coord-view" class="coord-panel" style="display:none;">
+      <div class="coord-header">
         <div>
-          <h2 class="hero-title" id="hero-title">—</h2>
-          <p class="hero-meta" id="hero-meta">—</p>
+          <span class="hero-eyebrow">🛡️ PAINEL DA COORDENAÇÃO</span>
+          <h2>Visão Geral & Comunicados</h2>
         </div>
-        <div class="countdown-box">
-          <div class="countdown-label">Faltam</div>
-          <div class="countdown-value" id="countdown-value">--d --h --m</div>
+        <button id="btn-bloquear-coord" class="btn btn-ghost">🔒 Bloquear</button>
+      </div>
+
+      <div class="coord-kpi-card">
+        <div class="coord-kpi-top">
+          <span>Taxa de confirmação (próximos 7 dias)</span>
+          <strong id="coord-rate-value">0%</strong>
+        </div>
+        <div class="progress-track">
+          <div id="coord-rate-bar" class="progress-fill" style="width:0%;"></div>
+        </div>
+        <div class="coord-stats-row">
+          <div class="mini-stat">
+            <strong id="coord-stat-confirmados">0</strong>
+            <span>Confirmados</span>
+          </div>
+          <div class="mini-stat">
+            <strong id="coord-stat-pendentes">0</strong>
+            <span>Pendentes</span>
+          </div>
+          <div class="mini-stat danger">
+            <strong id="coord-stat-sos">0</strong>
+            <span>SOS Abertos</span>
+          </div>
         </div>
       </div>
-    </section>
 
-    <!-- Alerta SOS (Vagas Abertas) -->
-    <section class="sos-section" id="sos-section" style="display: none;"></section>
-
-    <!-- Filtros e Ações -->
-    <section class="controls">
-      <div class="tabs">
-        <button class="tab-btn active" data-filter="todas" type="button">Todas</button>
-        <button class="tab-btn" data-filter="minhas" type="button">Minhas</button>
-        <button class="tab-btn" data-filter="sos" type="button">SOS</button>
+      <div class="coord-card">
+        <h3>📣 Enviar Comunicado Push (OneSignal)</h3>
+        <p class="coord-sub">Dispara uma notificação imediata para todos os celulares com alertas ativos.</p>
+        <input type="text" id="coord-push-titulo" class="input-field" placeholder="Título (ex.: 📢 Reunião da PASCOM amanhã)" maxlength="70" />
+        <textarea id="coord-push-msg" class="input-field textarea-field" rows="3" placeholder="Escreva o aviso para a equipe..."></textarea>
+        <button id="btn-enviar-comunicado" class="btn btn-primary full-width">🚀 Disparar Push para toda a equipe</button>
       </div>
 
-      <div class="action-group">
-        <button class="btn btn-ghost" id="btn-notificacoes" type="button">🔔 Ativar alertas</button>
-        <button class="btn btn-ghost" id="btn-arte" type="button">🎨 Arte WhatsApp</button>
-        <button class="btn btn-ghost" id="btn-refresh" type="button">↻ Atualizar</button>
+      <div class="coord-card">
+        <h3>⏳ Gargalos & Confirmações Pendentes</h3>
+        <p class="coord-sub">Agentes ainda pendentes nas próximas celebrações — toque para cobrar no WhatsApp.</p>
+        <div id="coord-gargalos-list" class="gargalos-list"></div>
       </div>
     </section>
-
-    <!-- Grade de Escalas -->
-    <section class="escala-grid" id="escala-grid">
-      <div class="empty-state">Carregando escala da PASCOM...</div>
-    </section>
-
   </main>
 
-  <!-- Modal: Identificação do Agente (Login sem senha) -->
-  <div class="modal-backdrop" id="modal-login">
-    <div class="modal">
+  <!-- BARRA DE NAVEGAÇÃO INFERIOR FIXA (MOBILE) -->
+  <nav class="bottom-nav" aria-label="Navegação principal">
+    <button class="bottom-nav-btn active" data-nav="todas">
+      <span class="nav-icon">📅</span>
+      <span class="nav-label">Escala</span>
+    </button>
+    <button class="bottom-nav-btn" data-nav="minhas">
+      <span class="nav-icon">⭐</span>
+      <span class="nav-label">Minhas</span>
+    </button>
+    <button class="bottom-nav-btn" data-nav="sos">
+      <span class="nav-icon-wrap">
+        <span class="nav-icon">🆘</span>
+        <span id="sos-nav-badge" class="sos-pulse-dot" style="display:none;"></span>
+      </span>
+      <span class="nav-label">SOS</span>
+    </button>
+    <button class="bottom-nav-btn" data-nav="perfil">
+      <span class="nav-icon">🪪</span>
+      <span class="nav-label" id="nav-perfil-label">Perfil</span>
+    </button>
+    <button class="bottom-nav-btn" data-nav="coord">
+      <span class="nav-icon">🛡️</span>
+      <span class="nav-label">Coord</span>
+    </button>
+  </nav>
+
+  <!-- MODAL: LOGIN COM PIN -->
+  <div id="modal-login" class="modal-backdrop">
+    <div class="modal-sheet">
       <div class="modal-header">
-        <h3>Identifique-se</h3>
-        <button class="modal-close" data-close="modal-login" type="button">&times;</button>
+        <h3>🔑 Acesso do Agente</h3>
+        <button class="close-btn" data-close="modal-login">✕</button>
       </div>
-      <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 1rem;">
-        Digite ou escolha seu nome igual ao da escala. Ele ficará salvo neste aparelho para confirmar missas com 1 toque.
-      </p>
+      <p class="modal-desc">Selecione seu nome e informe seu PIN individual para confirmar escalas e assumir vagas.</p>
       <input
         type="text"
         id="input-agente"
@@ -96,6 +190,8 @@
         placeholder="Seu nome na escala..."
         autocomplete="off"
       />
+      <datalist id="lista-agentes"></datalist>
+
       <input
         type="password"
         id="input-pin"
@@ -104,67 +200,106 @@
         maxlength="6"
         autocomplete="current-password"
         placeholder="Digite seu PIN (4 dígitos)"
-        style="margin-top: 0.75rem;"
       />
-      <datalist id="lista-agentes"></datalist>
-      <button class="btn btn-primary" id="btn-salvar-agente" style="width: 100%;" type="button">
-        Salvar meu nome
-      </button>
+
+      <button id="btn-salvar-agente" class="btn btn-primary full-width">Entrar no Portal</button>
     </div>
   </div>
 
-  <!-- Modal: Passaporte do Agente -->
-  <div class="modal-backdrop" id="modal-passaporte">
-    <div class="modal">
+  <!-- MODAL: PIN DO COORDENADOR -->
+  <div id="modal-coord-pin" class="modal-backdrop">
+    <div class="modal-sheet">
       <div class="modal-header">
-        <h3>🪪 Passaporte do Agente</h3>
-        <button class="modal-close" data-close="modal-passaporte" type="button">&times;</button>
+        <h3>🛡️ Acesso da Coordenação</h3>
+        <button class="close-btn" data-close="modal-coord-pin">✕</button>
+      </div>
+      <p class="modal-desc">Digite o PIN da coordenação para visualizar métricas e enviar comunicados push.</p>
+      <input
+        type="password"
+        id="input-coord-pin"
+        class="input-field"
+        inputmode="numeric"
+        maxlength="8"
+        placeholder="PIN da Coordenação"
+      />
+      <button id="btn-desbloquear-coord" class="btn btn-primary full-width">Desbloquear Painel</button>
+    </div>
+  </div>
+
+  <!-- MODAL: PASSAPORTE 2.0 -->
+  <div id="modal-passaporte" class="modal-backdrop">
+    <div class="modal-sheet modal-tall">
+      <div class="modal-header">
+        <h3>🪪 Passaporte PASCOM</h3>
+        <button class="close-btn" data-close="modal-passaporte">✕</button>
       </div>
 
-      <p id="passport-name" style="font-size: 1.15rem; font-weight: 800; margin-bottom: 0.25rem;">—</p>
-      <p id="passport-funcao" style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 1rem;">
-        Função principal: —
-      </p>
-
-      <div class="passport-rank" id="passport-rank">🌟 Agente em Missão</div>
+      <div class="passport-hero">
+        <div id="passport-avatar" class="passport-avatar">P</div>
+        <div>
+          <h4 id="passport-name" class="passport-name">Agente</h4>
+          <div id="passport-rank" class="passport-rank">🌱 Agente em Missão</div>
+          <div id="passport-funcao" class="passport-funcao">Função principal: —</div>
+        </div>
+      </div>
 
       <div class="passport-stats">
         <div class="stat-box">
-          <div class="stat-num" id="stat-total">0</div>
-          <div class="stat-label">Escalas registradas</div>
+          <strong id="stat-total">0</strong>
+          <span>Escalas</span>
         </div>
         <div class="stat-box">
-          <div class="stat-num" id="stat-confirmadas">0</div>
-          <div class="stat-label">Confirmadas</div>
+          <strong id="stat-confirmadas">0</strong>
+          <span>Confirmadas</span>
+        </div>
+        <div class="stat-box">
+          <strong id="stat-sos">0</strong>
+          <span>SOS Salvos</span>
         </div>
       </div>
 
-      <button class="btn btn-ghost" id="btn-trocar-agente" style="width: 100%;" type="button">
-        Trocar de agente
-      </button>
-    </div>
-  </div>
-
-  <!-- Modal: Gerador de Arte da Escala (PNG para WhatsApp) -->
-  <div class="modal-backdrop" id="modal-arte">
-    <div class="modal">
-      <div class="modal-header">
-        <h3>🎨 Arte da Escala</h3>
-        <button class="modal-close" data-close="modal-arte" type="button">&times;</button>
+      <div class="badges-section">
+        <span class="section-mini-title">🏅 CONQUISTAS DESBLOQUEÁVEIS</span>
+        <div id="passport-badges" class="badges-grid"></div>
       </div>
 
-      <canvas id="art-canvas" style="display: none;"></canvas>
-      <img id="art-preview" class="art-preview" alt="Prévia da arte da escala da PASCOM" />
-
-      <button class="btn btn-primary" id="btn-baixar-arte" style="width: 100%;" type="button">
-        ⬇️ Baixar imagem (PNG)
-      </button>
+      <div class="modal-footer-actions">
+        <button id="btn-gerar-story-perfil" class="btn btn-primary full-width">📸 Gerar Card para Stories</button>
+        <div class="modal-dual-row">
+          <button id="btn-trocar-agente" class="btn btn-ghost">🔄 Trocar conta</button>
+          <button id="btn-sair-conta" class="btn btn-sos-soft">Sair</button>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- Toast de notificações -->
-  <div class="toast" id="toast"></div>
+  <!-- MODAL: ESTÚDIO DE ARTE (ESCALA 4:5 / 9:16 E STORIES PERFIL) -->
+  <div id="modal-arte" class="modal-backdrop">
+    <div class="modal-sheet modal-tall">
+      <div class="modal-header">
+        <h3 id="art-modal-title">🎨 Estúdio de Arte</h3>
+        <button class="close-btn" data-close="modal-arte">✕</button>
+      </div>
 
- <script src="app.js?v=12"></script>
+      <div id="art-format-switcher" class="format-switcher">
+        <button type="button" class="format-btn active" data-art-format="feed">📱 WhatsApp / Feed (4:5)</button>
+        <button type="button" class="format-btn" data-art-format="story">📲 Stories (9:16)</button>
+      </div>
+
+      <div class="art-preview-wrap">
+        <canvas id="art-canvas" style="display:none;"></canvas>
+        <img id="art-preview" alt="Prévia da arte gerada" />
+      </div>
+
+      <div class="modal-dual-row">
+        <button id="btn-baixar-arte" class="btn btn-primary">⬇️ Baixar PNG</button>
+        <button id="btn-compartilhar-arte" class="btn btn-ghost">📤 Compartilhar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="app.js?v=20"></script>
 </body>
 </html>
