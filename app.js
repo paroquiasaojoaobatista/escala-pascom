@@ -3,8 +3,12 @@
 // =========================================================
 const API_URL = "https://script.google.com/macros/s/AKfycbyBagdML7RZdx7lSzp3dtlpH0RLEHD1dzmQiOXD-SwnGLO1X8vn4YzD1H9sfQOpG4M2/exec";
 
+// Tempo (em horas) após o início da celebração para ela sair da tela
+const HORAS_POS_CELEBRACAO = 2;
+
 let escalaData = [];
 let filtroAtual = "todas";
+let filtroFuncaoAtual = "todas";
 let agenteAtual = localStorage.getItem("pascom_sjb_agente") || "";
 let countdownTimer = null;
 let apiComColunaLocal = false;
@@ -74,7 +78,17 @@ function mostrarToast(msg) {
 function formatarNomeFuncao(texto) {
   const limpo = String(texto || "").trim();
   if (!limpo) return "";
-  if (limpo.toUpperCase() === "PASCOM") return "PASCOM";
+  const lower = limpo.toLowerCase();
+
+  if (lower === "pascom") return "PASCOM";
+  if (lower === "story" || lower === "stories") return "Stories";
+  if (lower === "foto" || lower === "fotos") return "Fotos";
+  if (lower === "reel" || lower === "reels") return "Reels";
+  if (lower === "postagem" || lower === "postagens") return "Postagens";
+  if (lower === "transmissao" || lower === "transmissão") return "Transmissão";
+  if (lower === "video" || lower === "vídeo") return "Vídeo";
+  if (lower === "projecao" || lower === "projeção") return "Projeção";
+
   return limpo.charAt(0).toUpperCase() + limpo.slice(1).toLowerCase();
 }
 
@@ -83,7 +97,8 @@ function separarFuncoes(funcaoStr) {
     .split(/[,;/+|]+|\s+e\s+/i)
     .map(formatarNomeFuncao)
     .filter(Boolean);
-  return partes.length ? partes : ["PASCOM"];
+  const unicas = [...new Set(partes)];
+  return unicas.length ? unicas : ["PASCOM"];
 }
 
 function iconeFuncao(funcao) {
@@ -129,16 +144,27 @@ function parseDataHora(dataStr, horaStr) {
   return new Date(ano, mes - 1, dia, h, m);
 }
 
-function ehFuturaOuHoje(item) {
-  const dt = parseDataHora(item.data, "23:59");
+function ehFuturaOuAtiva(item) {
+  const temHora = /\d/.test(String(item.horario || ""));
+  const dt = parseDataHora(item.data, temHora ? item.horario : "23:59");
   if (!dt) return true;
-  const inicioHoje = new Date();
-  inicioHoje.setHours(0, 0, 0, 0);
-  return dt >= inicioHoje;
+  const limite = temHora
+    ? new Date(dt.getTime() + HORAS_POS_CELEBRACAO * 3600000)
+    : dt;
+  return limite > new Date();
 }
 
 function obterEscalaAtiva() {
-  return escalaData.filter(ehFuturaOuHoje);
+  return escalaData
+    .filter(ehFuturaOuAtiva)
+    .sort((a, b) => {
+      const da = parseDataHora(a.data, a.horario);
+      const db = parseDataHora(b.data, b.horario);
+      if (!da && !db) return a.linha - b.linha;
+      if (!da) return 1;
+      if (!db) return -1;
+      return da - db || a.linha - b.linha;
+    });
 }
 
 function mesmoAgente(a, b) {
@@ -185,6 +211,15 @@ function normalizarItem(item) {
   };
 }
 
+function truncarTextoCanvas(ctx, texto, maxLargura) {
+  if (ctx.measureText(texto).width <= maxLargura) return texto;
+  let cortado = texto;
+  while (cortado.length > 0 && ctx.measureText(`${cortado}...`).width > maxLargura) {
+    cortado = cortado.slice(0, -1);
+  }
+  return `${cortado.trim()}...`;
+}
+
 // --- 3. COMUNICAÇÃO COM A PLANILHA ---
 async function carregarEscala() {
   const grid = document.getElementById("escala-grid");
@@ -224,6 +259,12 @@ async function enviarAcao(linha, acao, btnEl) {
     return;
   }
 
+  if (acao === "sos") {
+    const confirmou = window.confirm("Deseja abrir pedido de substituição (SOS) para esta escala?");
+    if (!confirmou) return;
+  }
+
+  const textoOriginal = btnEl ? btnEl.innerHTML : "";
   if (btnEl) {
     btnEl.disabled = true;
     btnEl.textContent = "Salvando...";
@@ -246,7 +287,10 @@ async function enviarAcao(linha, acao, btnEl) {
     await carregarEscala();
   } catch (err) {
     mostrarToast("Erro ao salvar. Tente novamente.");
-    if (btnEl) btnEl.disabled = false;
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = textoOriginal;
+    }
     console.error(err);
   }
 }
@@ -333,6 +377,61 @@ function renderizarSOS() {
   `).join("");
 }
 
+function renderizarFiltroFuncoes() {
+  const grid = document.getElementById("escala-grid");
+  let bar = document.getElementById("funcao-filter-bar");
+
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "funcao-filter-bar";
+    bar.style.cssText = "display:flex; flex-wrap:wrap; gap:0.45rem; margin:-0.35rem 0 1.1rem; align-items:center;";
+    grid.parentNode.insertBefore(bar, grid);
+  }
+
+  const ativas = obterEscalaAtiva();
+  const funcoes = [...new Set(ativas.flatMap(i => separarFuncoes(i.funcao)))]
+    .filter(f => f && f !== "PASCOM")
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+
+  if (funcoes.length === 0) {
+    bar.style.display = "none";
+    bar.innerHTML = "";
+    return;
+  }
+
+  if (filtroFuncaoAtual !== "todas" && !funcoes.includes(filtroFuncaoAtual)) {
+    filtroFuncaoAtual = "todas";
+  }
+
+  const opcoes = ["todas", ...funcoes];
+  bar.style.display = "flex";
+  bar.innerHTML = opcoes.map(f => {
+    const ativo = filtroFuncaoAtual === f;
+    const label = f === "todas" ? "✨ Todas as funções" : `${iconeFuncao(f)} ${f}`;
+    const estilo = ativo
+      ? "background:var(--accent, #eab308); color:#090d16; border:1px solid var(--accent, #eab308); font-weight:700;"
+      : "background:rgba(255,255,255,0.04); color:var(--text-secondary, #94a3b8); border:1px solid rgba(255,255,255,0.1); font-weight:600;";
+
+    return `
+      <button
+        type="button"
+        data-funcao-filter="${f}"
+        style="cursor:pointer; padding:0.35rem 0.75rem; border-radius:999px; font-size:0.8rem; transition:all 0.15s ease; ${estilo}"
+      >
+        ${label}
+      </button>
+    `;
+  }).join("");
+
+  bar.querySelectorAll("[data-funcao-filter]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      filtroFuncaoAtual = btn.dataset.funcaoFilter;
+      renderizarFiltroFuncoes();
+      renderizarCards();
+    });
+  });
+}
+
 function renderizarCards() {
   const grid = document.getElementById("escala-grid");
   let lista = obterEscalaAtiva();
@@ -345,6 +444,10 @@ function renderizarCards() {
     lista = lista.filter(i => mesmoAgente(i.agente, agenteAtual));
   } else if (filtroAtual === "sos") {
     lista = lista.filter(i => i.status === "SOS");
+  }
+
+  if (filtroFuncaoAtual !== "todas") {
+    lista = lista.filter(i => separarFuncoes(i.funcao).includes(filtroFuncaoAtual));
   }
 
   if (lista.length === 0) {
@@ -391,6 +494,7 @@ function renderizarTudo() {
   atualizarBotaoUsuario();
   renderizarProximaMissao();
   renderizarSOS();
+  renderizarFiltroFuncoes();
   renderizarCards();
 }
 
@@ -424,10 +528,15 @@ function abrirPassaporte() {
 
 // --- 6. GERADOR DE ARTE DA ESCALA (PNG PARA WHATSAPP) ---
 function gerarArteWhatsApp() {
+  const itens = obterEscalaAtiva().slice(0, 10);
+  if (itens.length === 0) {
+    mostrarToast("Não há escalas futuras para gerar a arte.");
+    return;
+  }
+
   const canvas = document.getElementById("art-canvas");
   const ctx = canvas.getContext("2d");
 
-  const itens = obterEscalaAtiva().slice(0, 10);
   const W = 1080;
   const H = Math.max(1150, 380 + itens.length * 98);
   canvas.width = W;
@@ -462,15 +571,21 @@ function gerarArteWhatsApp() {
     ctx.fillRect(60, y, 8, 82);
 
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 26px Inter, sans-serif";
+    ctx.font = "bold 25px Inter, sans-serif";
     const localStr = item.local ? ` (${item.local})` : "";
-    ctx.fillText(`${item.data} • ${item.horario} — ${item.celebracao}${localStr}`, 90, y + 34);
+    const tituloLinha = truncarTextoCanvas(
+      ctx,
+      `${item.data} • ${item.horario} — ${item.celebracao}${localStr}`,
+      W - 180
+    );
+    ctx.fillText(tituloLinha, 90, y + 34);
 
     ctx.fillStyle = "#cbd5e1";
-    ctx.font = "500 23px Inter, sans-serif";
+    ctx.font = "500 22px Inter, sans-serif";
     const statusTxt = item.status === "SOS" ? "🆘 VAGA ABERTA" : item.agente;
     const funcoesStr = separarFuncoes(item.funcao).join(" • ");
-    ctx.fillText(`${funcoesStr}: ${statusTxt}`, 90, y + 66);
+    const subLinha = truncarTextoCanvas(ctx, `${funcoesStr}: ${statusTxt}`, W - 180);
+    ctx.fillText(subLinha, 90, y + 66);
 
     y += 98;
   });
