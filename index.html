@@ -96,6 +96,16 @@
         placeholder="Seu nome na escala..."
         autocomplete="off"
       />
+      <input
+        type="password"
+        id="input-pin"
+        class="input-field"
+        inputmode="numeric"
+        maxlength="6"
+        autocomplete="current-password"
+        placeholder="Digite seu PIN (4 dígitos)"
+        style="margin-top: 0.75rem;"
+      />
       <datalist id="lista-agentes"></datalist>
       <button class="btn btn-primary" id="btn-salvar-agente" style="width: 100%;" type="button">
         Salvar meu nome
@@ -155,6 +165,6 @@
   <!-- Toast de notificações -->
   <div class="toast" id="toast"></div>
 
- <script src="app.js?v=11"></script>
+ <script src="app.js?v=12"></script>
 </body>
 </html>
