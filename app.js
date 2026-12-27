@@ -7,6 +7,8 @@ const HORAS_POS_CELEBRACAO = 2;
 const INTERVALO_ATUALIZACAO_MS = 30000;
 
 let escalaData = [];
+let historicoData = [];
+let anoPassaporte = new Date().getFullYear();
 let agentesOficiais = [];
 let sosStatsMap = {};
 let contatosMap = JSON.parse(localStorage.getItem("pascom_sjb_contatos") || "{}");
@@ -391,12 +393,15 @@ async function carregarEscala(opcoes = {}) {
 
     agentesOficiais = Array.isArray(json.agentes) ? json.agentes : [];
     sosStatsMap = json.sosStats || {};
+    anoPassaporte = Number(json.anoAtual) || new Date().getFullYear();
 
     const novaLista = expandirItensPorFuncao(json.escala || []);
-    const novoHash = gerarHashEscala(novaLista);
+    const novoHistorico = expandirItensPorFuncao(json.historico || []);
+    const novoHash = gerarHashEscala(novaLista) + "|" + gerarHashEscala(novoHistorico);
     const houveMudanca = novoHash !== ultimoHashEscala;
 
     escalaData = novaLista;
+    historicoData = novoHistorico;
 
     if (houveMudanca || forcarRender || !silencioso) {
       ultimoHashEscala = novoHash;
@@ -999,8 +1004,36 @@ function renderizarTudo() {
 }
 
 // --- 5. PASSAPORTE 2.0 & CONQUISTAS ---
+function extrairAnoData(dataStr) {
+  const m = String(dataStr || "").trim().match(/\/(\d{4})$/);
+  return m ? Number(m[1]) : null;
+}
+
+function obterEscalasAnuaisDoAgente(nomeAgente) {
+  const mapaUnico = new Map();
+  const todos = [...historicoData, ...escalaData];
+
+  todos.forEach(item => {
+    if (!mesmoAgente(item.agente, nomeAgente)) return;
+    if (extrairAnoData(item.data) !== anoPassaporte) return;
+
+    const chave = [
+      item.data,
+      item.horario,
+      normalizarTxt(item.local),
+      normalizarTxt(item.celebracao),
+      normalizarTxt(item.agente),
+      normalizarTxt(item.funcao)
+    ].join("|");
+
+    mapaUnico.set(chave, item);
+  });
+
+  return Array.from(mapaUnico.values());
+}
+
 function calcularDadosPassaporte() {
-  const minhas = escalaData.filter(i => mesmoAgente(i.agente, agenteAtual));
+  const minhas = obterEscalasAnuaisDoAgente(agenteAtual);
   const confirmadas = minhas.filter(i => i.status === "CONFIRMADO").length;
   const sosSalvos = Number(sosStatsMap[normalizarTxt(agenteAtual)] || 0);
 
@@ -1021,30 +1054,31 @@ function calcularDadosPassaporte() {
     {
       icone: "👼",
       titulo: "Anjo do SOS",
-      desc: sosSalvos >= 1 ? `${sosSalvos} vaga(s) assumida(s)` : "Assuma 1 vaga em SOS",
+      desc: sosSalvos >= 1 ? `${sosSalvos} vaga(s) em ${anoPassaporte}` : "Assuma 1 vaga em SOS",
       unlocked: sosSalvos >= 1
     },
     {
       icone: "🎯",
       titulo: "Polivalente",
-      desc: `${funcoesDistintas}/3 funções diferentes`,
+      desc: `${funcoesDistintas}/3 funções em ${anoPassaporte}`,
       unlocked: funcoesDistintas >= 3
     },
     {
       icone: "🛡️",
       titulo: "Fidelidade",
-      desc: `${Math.min(confirmadas, 3)}/3 escalas confirmadas`,
+      desc: `${Math.min(confirmadas, 3)}/3 confirmadas no ano`,
       unlocked: confirmadas >= 3
     },
     {
       icone: "⭐",
       titulo: "Pilar PASCOM",
-      desc: `${Math.min(confirmadas, 8)}/8 escalas confirmadas`,
+      desc: `${Math.min(confirmadas, 8)}/8 confirmadas no ano`,
       unlocked: confirmadas >= 8
     }
   ];
 
   return {
+    ano: anoPassaporte,
     total: minhas.length,
     confirmadas,
     sosSalvos,
@@ -1056,10 +1090,13 @@ function calcularDadosPassaporte() {
 
 function abrirPassaporte() {
   const dados = calcularDadosPassaporte();
+  const tituloModal = document.querySelector("#modal-passaporte .modal-header h3");
+  if (tituloModal) tituloModal.textContent = `🪪 Passaporte PASCOM ${dados.ano}`;
+
   document.getElementById("passport-avatar").textContent = (agenteAtual || "P").charAt(0).toUpperCase();
   document.getElementById("passport-name").textContent = agenteAtual;
   document.getElementById("passport-rank").textContent = dados.selo;
-  document.getElementById("passport-funcao").textContent = `Função principal: ${dados.principal}`;
+  document.getElementById("passport-funcao").textContent = `Função principal (${dados.ano}): ${dados.principal}`;
   document.getElementById("stat-total").textContent = dados.total;
   document.getElementById("stat-confirmadas").textContent = dados.confirmadas;
   document.getElementById("stat-sos").textContent = dados.sosSalvos;
@@ -1290,7 +1327,7 @@ async function gerarCardStoryPerfil() {
   ctx.textAlign = "center";
   ctx.fillStyle = accent;
   ctx.font = "800 28px Inter, sans-serif";
-  ctx.fillText("PASSAPORTE PASCOM • SJB", W / 2, 375);
+  ctx.fillText(`PASSAPORTE PASCOM • TEMPORADA ${dados.ano}`, W / 2, 375);
 
   ctx.fillStyle = "#f8fafc";
   ctx.font = "900 72px Inter, sans-serif";
