@@ -1611,3 +1611,304 @@ document.getElementById("btn-notificacoes").addEventListener("click", () => {
 });
 
 inicializarOneSignal();
+
+/* ===== MELHORIA #01: ARQUÉTIPO DA TEMPORADA ===== */
+(function (global) {
+  "use strict";
+
+  function normalizar(texto) {
+    return String(texto || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  }
+
+  function escaparHtml(texto) {
+    return String(texto || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function extrairFuncoes(item) {
+    if (!item || typeof item !== "object") return [];
+    const bruto =
+      item.funcoes ??
+      item.funcao ??
+      item.roles ??
+      item.role ??
+      item.area ??
+      item.equipe ??
+      "";
+
+    const lista = Array.isArray(bruto)
+      ? bruto
+      : String(bruto).split(/[,;/|+]+|\s+e\s+/i);
+
+    return lista
+      .map((f) => String(f || "").trim())
+      .filter((f) => f.length > 1);
+  }
+
+  function extrairHora(item) {
+    if (!item || typeof item !== "object") return null;
+    const texto = String(
+      item.horario ?? item.hora ?? item.time ?? item.data ?? item.date ?? ""
+    );
+    const match = texto.match(/(\d{1,2})\s*[:hH]\s*(\d{0,2})/);
+    if (!match) return null;
+    const hora = Number(match[1]);
+    return Number.isInteger(hora) && hora >= 0 && hora <= 23 ? hora : null;
+  }
+
+  function classificarCategoria(funcao) {
+    const f = normalizar(funcao);
+    if (/foto|camera|lente|clique|ensaio/.test(f)) return "foto";
+    if (
+      /stor|reels|video|film|tiktok|edic|arte|design|redac|texto|legenda|social|insta|cobert|capta/.test(
+        f
+      )
+    ) {
+      return "social";
+    }
+    if (
+      /live|transm|youtube|obs|stream|som|audio|mesa|projec|datashow|telao|slide/.test(
+        f
+      )
+    ) {
+      return "transmissao";
+    }
+    if (/coord|apoio|pauta|escala|organiz|gest/.test(f)) return "coord";
+    return "geral";
+  }
+
+  function calcular(servicos) {
+    const lista = Array.isArray(servicos) ? servicos : [];
+    const total = lista.length;
+
+    const porFuncao = {};
+    const porCategoria = { foto: 0, social: 0, transmissao: 0, coord: 0, geral: 0 };
+    const porTurno = { Manhã: 0, Tarde: 0, Noite: 0 };
+    let totalTagsFuncao = 0;
+    let totalComHora = 0;
+
+    lista.forEach((item) => {
+      const funcoes = extrairFuncoes(item);
+      funcoes.forEach((fn) => {
+        const chave = fn.trim();
+        porFuncao[chave] = (porFuncao[chave] || 0) + 1;
+        const cat = classificarCategoria(chave);
+        porCategoria[cat] = (porCategoria[cat] || 0) + 1;
+        totalTagsFuncao += 1;
+      });
+
+      const hora = extrairHora(item);
+      if (hora !== null) {
+        totalComHora += 1;
+        if (hora < 12) porTurno.Manhã += 1;
+        else if (hora < 18) porTurno.Tarde += 1;
+        else porTurno.Noite += 1;
+      }
+    });
+
+    const funcoesOrdenadas = Object.entries(porFuncao).sort((a, b) => b[1] - a[1]);
+    const funcaoDestaque = funcoesOrdenadas[0] ? funcoesOrdenadas[0][0] : "Geral";
+    const qtdFuncoesDistintas = funcoesOrdenadas.length;
+
+    const turnosOrdenados = Object.entries(porTurno).sort((a, b) => b[1] - a[1]);
+    const turnoDestaque =
+      totalComHora > 0 && turnosOrdenados[0][1] > 0
+        ? turnosOrdenados[0][0]
+        : "Variado";
+    const pctTurno =
+      totalComHora > 0 ? Math.round((turnosOrdenados[0][1] / totalComHora) * 100) : 0;
+
+    const catsPrincipais = ["foto", "social", "transmissao", "coord"]
+      .map((c) => [c, porCategoria[c]])
+      .sort((a, b) => b[1] - a[1]);
+    const [catTop, catTopQtd] = catsPrincipais[0];
+    const pctCatTop =
+      totalTagsFuncao > 0 ? Math.round((catTopQtd / totalTagsFuncao) * 100) : 0;
+
+    // Critérios de definição do arquétipo
+    if (total === 0) {
+      return {
+        icone: "🌱",
+        titulo: "Semente em Missão",
+        descricao: "Pronto para registrar as primeiras celebrações desta temporada.",
+        total,
+        funcaoDestaque: "A definir",
+        turnoDestaque: "Variado",
+        rotuloBarra: "Início da jornada",
+        percentual: 12,
+      };
+    }
+
+    if (total <= 2) {
+      return {
+        icone: "🌱",
+        titulo: "Semente em Missão",
+        descricao: "Primeiros passos firmes a serviço da comunicação paroquial.",
+        total,
+        funcaoDestaque,
+        turnoDestaque,
+        rotuloBarra: "Ritmo de estreia",
+        percentual: Math.min(100, Math.max(25, total * 20)),
+      };
+    }
+
+    if (qtdFuncoesDistintas >= 3 && pctCatTop < 55) {
+      return {
+        icone: "🧩",
+        titulo: "Camaleão da Missão",
+        descricao: "Versatilidade pura: assume qualquer posto onde a equipe precisar.",
+        total,
+        funcaoDestaque,
+        turnoDestaque,
+        rotuloBarra: "Versatilidade entre funções",
+        percentual: Math.min(100, Math.max(55, qtdFuncoesDistintas * 22)),
+      };
+    }
+
+    const perfisCategoria = {
+      foto: {
+        icone: "📷",
+        titulo: "Guardião da Luz",
+        descricao: "Onde há emoção no altar, a sua lente já está pronta para eternizar.",
+        rotuloBarra: "Afinidade com Fotografia",
+      },
+      social: {
+        icone: "📱",
+        titulo: "Voz da Notícia",
+        descricao: "Transforma cada celebração em encontro vivo nas redes da paróquia.",
+        rotuloBarra: "Afinidade com Cobertura e Redes",
+      },
+      transmissao: {
+        icone: "📡",
+        titulo: "Sentinela da Transmissão",
+        descricao: "Sustenta os bastidores para que quem está longe participe de perto.",
+        rotuloBarra: "Afinidade com Transmissão e Técnica",
+      },
+      coord: {
+        icone: "🧭",
+        titulo: "Eixo da Missão",
+        descricao: "Organiza, orienta e mantém a engrenagem da escala em harmonia.",
+        rotuloBarra: "Afinidade com Apoio e Coordenação",
+      },
+    };
+
+    if (catTopQtd > 0 && pctCatTop >= 45 && perfisCategoria[catTop]) {
+      const p = perfisCategoria[catTop];
+      return {
+        icone: p.icone,
+        titulo: p.titulo,
+        descricao: p.descricao,
+        total,
+        funcaoDestaque,
+        turnoDestaque,
+        rotuloBarra: p.rotuloBarra,
+        percentual: pctCatTop,
+      };
+    }
+
+    if (totalComHora > 0 && pctTurno >= 60) {
+      if (turnoDestaque === "Manhã") {
+        return {
+          icone: "🌅",
+          titulo: "Alvorada do Altar",
+          descricao: "Desperta a comunidade logo nas primeiras celebrações do dia.",
+          total,
+          funcaoDestaque,
+          turnoDestaque,
+          rotuloBarra: "Presença nas missas da manhã",
+          percentual: pctTurno,
+        };
+      }
+      if (turnoDestaque === "Noite") {
+        return {
+          icone: "🌙",
+          titulo: "Vigília da Comunidade",
+          descricao: "Firme nas missas noturnas, sustentando a missão até o último amém.",
+          total,
+          funcaoDestaque,
+          turnoDestaque,
+          rotuloBarra: "Presença nas missas da noite",
+          percentual: pctTurno,
+        };
+      }
+    }
+
+    if (total >= 8) {
+      return {
+        icone: "🛡️",
+        titulo: "Pilar da Constância",
+        descricao: "Presença regular que traz segurança e ritmo para toda a equipe.",
+        total,
+        funcaoDestaque,
+        turnoDestaque,
+        rotuloBarra: "Índice de constância",
+        percentual: Math.min(100, Math.round((total / 12) * 100)),
+      };
+    }
+
+    return {
+      icone: "✨",
+      titulo: "Mensageiro em Ação",
+      descricao: "Atuação equilibrada entre diferentes horários e necessidades da paróquia.",
+      total,
+      funcaoDestaque,
+      turnoDestaque,
+      rotuloBarra: "Equilíbrio de serviço",
+      percentual: Math.max(40, pctCatTop || 50),
+    };
+  }
+
+  function renderizar(servicos, opcoes) {
+    const cfg = opcoes || {};
+    const slotId = cfg.slotId || "pascom-arq-slot";
+    const slot = document.getElementById(slotId);
+    if (!slot) return null;
+
+    const ano = cfg.ano || new Date().getFullYear();
+    const dados = calcular(servicos);
+    const estiloCor = cfg.cor ? ` style="--arq-accent: ${escaparHtml(cfg.cor)};"` : "";
+    const rotuloTotal = dados.total === 1 ? "1 serviço" : `${dados.total} serviços`;
+
+    slot.innerHTML = `
+      <article class="pascom-arq-card"${estiloCor}>
+        <div class="pascom-arq-top">
+          <span class="pascom-arq-kicker">Arquétipo da Temporada</span>
+          <span class="pascom-arq-year">${escaparHtml(ano)}</span>
+        </div>
+        <div class="pascom-arq-main">
+          <div class="pascom-arq-icon" aria-hidden="true">${escaparHtml(dados.icone)}</div>
+          <div>
+            <h3 class="pascom-arq-title">${escaparHtml(dados.titulo)}</h3>
+            <p class="pascom-arq-subtitle">${escaparHtml(dados.descricao)}</p>
+          </div>
+        </div>
+        <div class="pascom-arq-pills">
+          <span class="pascom-arq-pill">${escaparHtml(rotuloTotal)}</span>
+          <span class="pascom-arq-pill">Destaque: ${escaparHtml(dados.funcaoDestaque)}</span>
+          <span class="pascom-arq-pill">Turno: ${escaparHtml(dados.turnoDestaque)}</span>
+        </div>
+        <div class="pascom-arq-bar-wrap">
+          <div class="pascom-arq-bar-head">
+            <span>${escaparHtml(dados.rotuloBarra)}</span>
+            <span>${escaparHtml(dados.percentual)}%</span>
+          </div>
+          <div class="pascom-arq-bar-track">
+            <div class="pascom-arq-bar-fill" style="width: ${Number(dados.percentual)}%;"></div>
+          </div>
+        </div>
+      </article>
+    `;
+
+    return dados;
+  }
+
+  global.PascomArquetipo = { calcular, renderizar };
+})(window);
