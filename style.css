@@ -1214,6 +1214,151 @@ html, body {
   transform: translate(-50%, 0);
 }
 
+/* ===== MELHORIA #01: ARQUÉTIPO DA TEMPORADA ===== */
+.pascom-arq-slot {
+  margin: 14px 0;
+}
+
+.pascom-arq-card {
+  --arq-accent: var(--liturgical-color, var(--accent-color, #2f6f4e));
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 18px;
+  background: rgba(128, 128, 128, 0.08);
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: inherit;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
+}
+
+.pascom-arq-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at top right,
+    rgba(47, 111, 78, 0.18),
+    transparent 62%
+  );
+  background: radial-gradient(
+    circle at top right,
+    color-mix(in srgb, var(--arq-accent) 24%, transparent),
+    transparent 62%
+  );
+  pointer-events: none;
+}
+
+.pascom-arq-top,
+.pascom-arq-main,
+.pascom-arq-pills,
+.pascom-arq-bar-wrap {
+  position: relative;
+  z-index: 1;
+}
+
+.pascom-arq-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pascom-arq-kicker {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.pascom-arq-year {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.pascom-arq-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pascom-arq-icon {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  font-size: 1.55rem;
+  background: rgba(128, 128, 128, 0.14);
+  border: 1px solid rgba(128, 128, 128, 0.24);
+}
+
+.pascom-arq-title {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.pascom-arq-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.38;
+  opacity: 0.84;
+}
+
+.pascom-arq-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.pascom-arq-pill {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.12);
+  border: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.pascom-arq-bar-wrap {
+  margin-top: 14px;
+}
+
+.pascom-arq-bar-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 600;
+  opacity: 0.8;
+  margin-bottom: 5px;
+}
+
+.pascom-arq-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.18);
+  overflow: hidden;
+}
+
+.pascom-arq-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--arq-accent);
+  transition: width 0.5s ease;
+}
+
 /* RESPONSIVIDADE MOBILE */
 @media (max-width: 768px) {
   .desktop-tabs,
