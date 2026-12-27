@@ -1108,6 +1108,13 @@ function abrirPassaporte() {
     </div>
   `).join("");
 
+if (window.PascomArquetipo) {
+    const servicosDoAgente = obterEscalasAnuaisDoAgente(agenteAtual);
+    window.PascomArquetipo.renderizar(servicosDoAgente, {
+      ano: dados.ano
+    });
+  }
+  
   abrirModal("modal-passaporte");
 }
 
