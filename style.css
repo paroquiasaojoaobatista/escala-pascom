@@ -1359,6 +1359,242 @@ html, body {
   transition: width 0.5s ease;
 }
 
+/* ===== MELHORIA #02: DUPLA DE MISSÃO ===== */
+.pascom-dupla-slot {
+  margin: 14px 0;
+}
+
+.pascom-dupla-card {
+  --dupla-accent: var(--liturgical-color, var(--accent-color, #2f6f4e));
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 18px;
+  background: rgba(128, 128, 128, 0.08);
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: inherit;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
+}
+
+.pascom-dupla-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at top left,
+    rgba(47, 111, 78, 0.16),
+    transparent 60%
+  );
+  background: radial-gradient(
+    circle at top left,
+    color-mix(in srgb, var(--dupla-accent) 22%, transparent),
+    transparent 60%
+  );
+  pointer-events: none;
+}
+
+.pascom-dupla-top,
+.pascom-dupla-hero,
+.pascom-dupla-pills,
+.pascom-dupla-bar-wrap,
+.pascom-dupla-podium,
+.pascom-dupla-actions {
+  position: relative;
+  z-index: 1;
+}
+
+.pascom-dupla-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pascom-dupla-kicker {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.pascom-dupla-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.pascom-dupla-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pascom-dupla-avatars {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.pascom-dupla-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: rgba(128, 128, 128, 0.18);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+}
+
+.pascom-dupla-avatar--partner {
+  margin-left: -12px;
+  background: rgba(47, 111, 78, 0.28);
+  background: color-mix(in srgb, var(--dupla-accent) 32%, rgba(128, 128, 128, 0.18));
+}
+
+.pascom-dupla-title {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  line-height: 1.22;
+}
+
+.pascom-dupla-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.38;
+  opacity: 0.84;
+}
+
+.pascom-dupla-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.pascom-dupla-pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.12);
+  border: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.pascom-dupla-bar-wrap {
+  margin-top: 14px;
+}
+
+.pascom-dupla-bar-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 600;
+  opacity: 0.8;
+  margin-bottom: 5px;
+}
+
+.pascom-dupla-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.18);
+  overflow: hidden;
+}
+
+.pascom-dupla-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dupla-accent);
+  transition: width 0.5s ease;
+}
+
+.pascom-dupla-podium {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(128, 128, 128, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pascom-dupla-podium-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.72;
+  margin-bottom: 2px;
+}
+
+.pascom-dupla-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.09);
+}
+
+.pascom-dupla-row-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pascom-dupla-row-count {
+  font-size: 0.76rem;
+  font-weight: 700;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.pascom-dupla-actions {
+  margin-top: 14px;
+  display: flex;
+  gap: 8px;
+}
+
+.pascom-dupla-share-btn {
+  width: 100%;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: inherit;
+  background: rgba(47, 111, 78, 0.18);
+  background: color-mix(in srgb, var(--dupla-accent) 24%, rgba(128, 128, 128, 0.1));
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.pascom-dupla-share-btn:active {
+  transform: scale(0.98);
+}
+
+.pascom-dupla-share-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 /* RESPONSIVIDADE MOBILE */
 @media (max-width: 768px) {
   .desktop-tabs,
