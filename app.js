@@ -1116,12 +1116,11 @@ if (window.PascomArquetipo) {
   }
 
 if (window.PascomDupla) {
-  window.PascomDupla.renderizar(nomeDoAgente, todasAsEscalasEHistorico, {
-    ano: new Date().getFullYear(),
-    paroquia: "@psjbpontanegra"
-  });
-}
-  
+    window.PascomDupla.renderizar(agenteAtual, LISTA_COMPLETA_AQUI, {
+      ano: dados.ano,
+      paroquia: "@psjbpontanegra"
+    });
+  }  
   abrirModal("modal-passaporte");
 }
 
