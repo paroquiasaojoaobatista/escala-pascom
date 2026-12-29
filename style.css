@@ -1788,6 +1788,209 @@ html, body {
   border: 1px solid rgba(128, 128, 128, 0.2);
 }
 
+/* ===== MELHORIA #04: MAPA DE CALOR LITÚRGICO ===== */
+.pascom-heat-slot {
+  margin: 14px 0;
+}
+
+.pascom-heat-card {
+  --heat-accent: var(--liturgical-color, var(--accent-color, #2f6f4e));
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 18px;
+  background: rgba(128, 128, 128, 0.08);
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: inherit;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
+}
+
+.pascom-heat-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pascom-heat-kicker {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.pascom-heat-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.pascom-heat-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pascom-heat-days {
+  display: grid;
+  grid-template-rows: repeat(7, 12px);
+  gap: 3px;
+  padding-top: 18px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  opacity: 0.58;
+  line-height: 12px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.pascom-heat-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
+  flex: 1;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.pascom-heat-months {
+  display: grid;
+  gap: 3px;
+  height: 15px;
+  margin-bottom: 3px;
+  align-items: end;
+}
+
+.pascom-heat-month-lbl {
+  font-size: 0.62rem;
+  font-weight: 700;
+  opacity: 0.68;
+  white-space: nowrap;
+  overflow: visible;
+  line-height: 1;
+}
+
+.pascom-heat-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 12px);
+  grid-auto-columns: 12px;
+  gap: 3px;
+  width: max-content;
+}
+
+.pascom-heat-cell {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 1px solid rgba(128, 128, 128, 0.16);
+  border-radius: 3px;
+  background: rgba(128, 128, 128, 0.14);
+  cursor: default;
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.pascom-heat-cell--vazio {
+  background: transparent;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+.pascom-heat-cell--ativo {
+  cursor: pointer;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.pascom-heat-cell--ativo:hover,
+.pascom-heat-cell--selecionado {
+  transform: scale(1.22);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+  z-index: 2;
+  position: relative;
+}
+
+.pascom-heat-cell--verde {
+  background: #2ecc71;
+}
+
+.pascom-heat-cell--roxo {
+  background: #9b6bff;
+}
+
+.pascom-heat-cell--branco {
+  background: #f5c542;
+}
+
+.pascom-heat-cell--vermelho {
+  background: #ef5350;
+}
+
+.pascom-heat-cell--multi {
+  box-shadow: 0 0 8px currentColor;
+  border-color: rgba(255, 255, 255, 0.72);
+}
+
+.pascom-heat-cell--verde.pascom-heat-cell--multi { color: #2ecc71; }
+.pascom-heat-cell--roxo.pascom-heat-cell--multi { color: #9b6bff; }
+.pascom-heat-cell--branco.pascom-heat-cell--multi { color: #f5c542; }
+.pascom-heat-cell--vermelho.pascom-heat-cell--multi { color: #ef5350; }
+
+.pascom-heat-detail {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(128, 128, 128, 0.1);
+  border: 1px solid rgba(128, 128, 128, 0.18);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.pascom-heat-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+.pascom-heat-detail-sub {
+  opacity: 0.84;
+  font-size: 0.75rem;
+}
+
+.pascom-heat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(128, 128, 128, 0.25);
+  font-size: 0.7rem;
+  font-weight: 600;
+  opacity: 0.84;
+}
+
+.pascom-heat-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pascom-heat-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
 /* RESPONSIVIDADE MOBILE */
 @media (max-width: 768px) {
   .desktop-tabs,
