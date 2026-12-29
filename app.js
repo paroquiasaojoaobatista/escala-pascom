@@ -2529,3 +2529,176 @@ inicializarOneSignal();
     gerarCardStories
   };
 })(window);
+
+/* ===== MELHORIA #03 (BLOCO A): MOTOR DE HORAS EM MISSÃO E MÊS DE OURO ===== */
+(function (global) {
+  "use strict";
+
+  const MESES = [
+    { sigla: "J", curto: "Jan", nome: "Janeiro" },
+    { sigla: "F", curto: "Fev", nome: "Fevereiro" },
+    { sigla: "M", curto: "Mar", nome: "Março" },
+    { sigla: "A", curto: "Abr", nome: "Abril" },
+    { sigla: "M", curto: "Mai", nome: "Maio" },
+    { sigla: "J", curto: "Jun", nome: "Junho" },
+    { sigla: "J", curto: "Jul", nome: "Julho" },
+    { sigla: "A", curto: "Ago", nome: "Agosto" },
+    { sigla: "S", curto: "Set", nome: "Setembro" },
+    { sigla: "O", curto: "Out", nome: "Outubro" },
+    { sigla: "N", curto: "Nov", nome: "Novembro" },
+    { sigla: "D", curto: "Dez", nome: "Dezembro" }
+  ];
+
+  const REGEX_SOLENE =
+    /solen|vigil|festa|prociss|natal|pascoa|semana santa|quinta-feira santa|sexta-feira santa|corpus christi|padroeir|crisma|eucaristia|ordenac|casamento|novena|triduo/i;
+
+  function normalizar(texto) {
+    return String(texto || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function escaparHtml(texto) {
+    return String(texto || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function parsearData(dataStr, anoExplicito) {
+    const s = String(dataStr || "").trim();
+    const anoFallback = anoExplicito ? Number(anoExplicito) : null;
+    if (!s) return null;
+
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) {
+      const ano = Number(m[1]), mes = Number(m[2]), dia = Number(m[3]);
+      if (mes >= 1 && mes <= 12) return { dia, mes, ano };
+    }
+
+    m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);
+    if (m) {
+      const dia = Number(m[1]), mes = Number(m[2]);
+      let ano = m[3] ? Number(m[3]) : anoFallback;
+      if (ano && ano < 100) ano += 2000;
+      if (mes >= 1 && mes <= 12) return { dia, mes, ano: ano || null };
+    }
+
+    return null;
+  }
+
+  function normalizarHora(texto) {
+    const m = String(texto || "").match(/(\d{1,2})\s*[:hH]\s*(\d{0,2})/);
+    if (!m) return normalizar(texto);
+    return `${String(Number(m[1])).padStart(2, "0")}:${String(m[2] ? Number(m[2]) : 0).padStart(2, "0")}`;
+  }
+
+  function formatarHoras(totalMinutos) {
+    const mins = Math.max(0, Math.round(totalMinutos));
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    if (h === 0 && m === 0) return "0h";
+    if (m === 0) return `${h}h`;
+    if (h === 0) return `${m}min`;
+    return `${h}h${String(m).padStart(2, "0")}`;
+  }
+
+  function estimarMinutos(item, minPadrao, minSolene) {
+    const texto = normalizar(
+      `${item.celebracao ?? ""} ${item.missa ?? ""} ${item.evento ?? ""} ${item.titulo ?? ""}`
+    );
+    return REGEX_SOLENE.test(texto) ? minSolene : minPadrao;
+  }
+
+  function calcular(servicos, opcoes) {
+    const cfg = opcoes || {};
+    const anoAlvo = cfg.ano === null ? null : Number(cfg.ano || new Date().getFullYear());
+    const minPadrao = Math.round((Number(cfg.horasPadrao) || 1.5) * 60);
+    const minSolene = Math.round((Number(cfg.horasSolene) || 2) * 60);
+    const lista = Array.isArray(servicos) ? servicos : [];
+
+    // Deduplica por data + horário + local para não contar em dobro quem fez 2 funções na mesma missa
+    const celebracoesUnicas = new Map();
+
+    lista.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      const dataInfo = parsearData(item.data ?? item.date ?? "", item.ano ?? item.year);
+      if (anoAlvo && dataInfo && dataInfo.ano && dataInfo.ano !== anoAlvo) return;
+
+      const dataChave = dataInfo
+        ? `${String(dataInfo.dia).padStart(2, "0")}/${String(dataInfo.mes).padStart(2, "0")}/${dataInfo.ano || anoAlvo || ""}`
+        : `sem-data-${idx}`;
+      const horaChave = normalizarHora(item.horario ?? item.hora ?? item.time ?? "");
+      const localChave = normalizar(
+        item.local ?? item.comunidade ?? item.igreja ?? item.capela ?? item.celebracao ?? ""
+      );
+      const chave = `${dataChave}|${horaChave}|${localChave}`;
+      const minutos = estimarMinutos(item, minPadrao, minSolene);
+
+      if (!celebracoesUnicas.has(chave)) {
+        celebracoesUnicas.set(chave, { mes: dataInfo ? dataInfo.mes - 1 : null, minutos });
+      } else {
+        const atual = celebracoesUnicas.get(chave);
+        if (minutos > atual.minutos) atual.minutos = minutos;
+      }
+    });
+
+    const resumoMensal = MESES.map((m, idx) => ({
+      indice: idx,
+      sigla: m.sigla,
+      curto: m.curto,
+      nome: m.nome,
+      qtd: 0,
+      minutos: 0
+    }));
+
+    let totalMinutos = 0;
+    let totalCelebracoes = 0;
+
+    celebracoesUnicas.forEach((c) => {
+      totalCelebracoes += 1;
+      totalMinutos += c.minutos;
+      if (c.mes !== null && resumoMensal[c.mes]) {
+        resumoMensal[c.mes].qtd += 1;
+        resumoMensal[c.mes].minutos += c.minutos;
+      }
+    });
+
+    const maxQtd = resumoMensal.reduce((max, m) => Math.max(max, m.qtd), 0);
+    const mesesAtivos = resumoMensal.filter((m) => m.qtd > 0).length;
+
+    let mesOuro = null;
+    let empatados = 0;
+
+    if (maxQtd > 0) {
+      const campeoes = resumoMensal.filter((m) => m.qtd === maxQtd);
+      // Em caso de empate, prioriza o maior tempo em missão e depois o mês mais recente
+      campeoes.sort((a, b) => (b.minutos - a.minutos) || (b.indice - a.indice));
+      mesOuro = campeoes[0];
+      empatados = campeoes.length - 1;
+    }
+
+    const mediaMensal =
+      mesesAtivos > 0 ? (totalCelebracoes / mesesAtivos).toFixed(1).replace(".", ",") : "0";
+
+    return {
+      ano: anoAlvo || new Date().getFullYear(),
+      totalCelebracoes,
+      totalMinutos,
+      horasTexto: formatarHoras(totalMinutos),
+      mesesAtivos,
+      mediaMensal,
+      maxQtd,
+      mesOuro,
+      empatados,
+      resumoMensal
+    };
+  }
+
+  global.PascomHorasCore = { calcular, formatarHoras, escaparHtml };
+})(window);
