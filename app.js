@@ -1114,6 +1114,13 @@ if (window.PascomArquetipo) {
       ano: dados.ano
     });
   }
+
+if (window.PascomDupla) {
+  window.PascomDupla.renderizar(nomeDoAgente, todasAsEscalasEHistorico, {
+    ano: new Date().getFullYear(),
+    paroquia: "@psjbpontanegra"
+  });
+}
   
   abrirModal("modal-passaporte");
 }
@@ -1918,4 +1925,607 @@ inicializarOneSignal();
   }
 
   global.PascomArquetipo = { calcular, renderizar };
+})(window);
+
+/* ===== MELHORIA #02 (BLOCO A): MOTOR DE CRUZAMENTO DATA + HORÁRIO + LOCAL ===== */
+(function (global) {
+  "use strict";
+
+  const IGNORAR = new Set([
+    "", "-", "—", "vago", "vaga", "aberto", "aberta",
+    "a definir", "definir", "n/a", "na", "sem",
+    "nenhum", "nenhuma", "tbd", "pendente"
+  ]);
+
+  function normalizar(texto) {
+    return String(texto || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function escaparHtml(texto) {
+    return String(texto || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function obterIniciais(nome) {
+    const partes = String(nome || "").trim().split(/\s+/).filter(Boolean);
+    if (partes.length === 0) return "?";
+    if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+    return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
+  }
+
+  function parsearData(dataStr, anoExplicito) {
+    const s = String(dataStr || "").trim();
+    const anoFallback = anoExplicito ? Number(anoExplicito) : null;
+    if (!s) return { ts: 0, ano: anoFallback, exibicao: "" };
+
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) {
+      const ano = Number(m[1]), mes = Number(m[2]), dia = Number(m[3]);
+      const d = new Date(ano, mes - 1, dia);
+      return {
+        ts: Number.isNaN(d.getTime()) ? 0 : d.getTime(),
+        ano,
+        exibicao: `${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${ano}`
+      };
+    }
+
+    m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);
+    if (m) {
+      const dia = Number(m[1]), mes = Number(m[2]);
+      let ano = m[3] ? Number(m[3]) : anoFallback;
+      if (ano && ano < 100) ano += 2000;
+      const anoCalc = ano || new Date().getFullYear();
+      const d = new Date(anoCalc, mes - 1, dia);
+      return {
+        ts: Number.isNaN(d.getTime()) ? 0 : d.getTime(),
+        ano: ano || null,
+        exibicao: `${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${anoCalc}`
+      };
+    }
+
+    return { ts: 0, ano: anoFallback, exibicao: s };
+  }
+
+  function normalizarHora(texto) {
+    const m = String(texto || "").match(/(\d{1,2})\s*[:hH]\s*(\d{0,2})/);
+    if (!m) return normalizar(texto);
+    return `${String(Number(m[1])).padStart(2, "0")}:${String(m[2] ? Number(m[2]) : 0).padStart(2, "0")}`;
+  }
+
+  function extrairLocal(item) {
+    const bruto =
+      item.local ?? item.comunidade ?? item.igreja ?? item.capela ??
+      item.matriz ?? item.lugar ?? item.localidade ??
+      item.celebracao ?? item.missa ?? item.evento ?? "";
+    const original = String(bruto).replace(/\s+/g, " ").trim();
+    return { original, norm: normalizar(original) };
+  }
+
+  function limparNome(valor) {
+    const original = String(valor || "").replace(/\s+/g, " ").trim();
+    const norm = normalizar(original);
+    if (!norm || norm.length < 2 || IGNORAR.has(norm)) return null;
+    return { original, norm };
+  }
+
+  function extrairParticipantes(item) {
+    if (!item || typeof item !== "object") return [];
+    const encontrados = [];
+    const colecao =
+      item.participantes ?? item.membros ?? item.agentes ?? item.pessoas ?? item.escalados;
+
+    if (Array.isArray(colecao)) {
+      colecao.forEach((p) => {
+        const valor = typeof p === "string" ? p : (p && (p.nome ?? p.agente ?? p.membro ?? p.name));
+        const limpo = limparNome(valor);
+        if (limpo) encontrados.push(limpo);
+      });
+      return encontrados;
+    }
+
+    const bruto =
+      item.nome ?? item.agente ?? item.membro ?? item.pessoa ?? item.escalado ?? item.name ?? "";
+    String(bruto).split(/[,;/|]+/).forEach((parte) => {
+      const limpo = limparNome(parte);
+      if (limpo) encontrados.push(limpo);
+    });
+    return encontrados;
+  }
+
+  function chaveCobertura(item, dataInfo, localInfo, indice) {
+    const data = dataInfo.exibicao;
+    const hora = normalizarHora(item.horario ?? item.hora ?? item.time ?? "");
+    const local = localInfo.norm;
+    if (!data && !hora && !local) return `registro-${indice}`;
+    return `${data}|${hora}|${local}`;
+  }
+
+  function calcular(nomeAgente, registros, opcoes) {
+    const cfg = opcoes || {};
+    const anoAlvo = cfg.ano === null ? null : Number(cfg.ano || new Date().getFullYear());
+    const alvoLimpo = limparNome(nomeAgente);
+    const lista = Array.isArray(registros) ? registros : [];
+
+    if (!alvoLimpo || lista.length === 0) {
+      return {
+        ano: anoAlvo,
+        agente: nomeAgente || "Agente",
+        totalCoberturasAgente: 0,
+        dupla: null,
+        empatadosTopo: 0,
+        percentualSintonia: 0,
+        selo: "Início da Jornada",
+        ranking: []
+      };
+    }
+
+    const coberturas = new Map();
+
+    lista.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      const dataInfo = parsearData(item.data ?? item.date ?? "", item.ano ?? item.year);
+      if (anoAlvo && dataInfo.ano && dataInfo.ano !== anoAlvo) return;
+
+      const localInfo = extrairLocal(item);
+      const chave = chaveCobertura(item, dataInfo, localInfo, idx);
+
+      if (!coberturas.has(chave)) {
+        coberturas.set(chave, {
+          dataInfo,
+          localOriginal: localInfo.original,
+          participantes: new Map()
+        });
+      }
+
+      const grupo = coberturas.get(chave);
+      if (dataInfo.ts > grupo.dataInfo.ts) grupo.dataInfo = dataInfo;
+      if (!grupo.localOriginal && localInfo.original) grupo.localOriginal = localInfo.original;
+
+      extrairParticipantes(item).forEach((p) => {
+        if (!grupo.participantes.has(p.norm)) {
+          grupo.participantes.set(p.norm, p.original);
+        }
+      });
+    });
+
+    const parceiros = new Map();
+    let totalCoberturasAgente = 0;
+
+    coberturas.forEach((grupo) => {
+      if (!grupo.participantes.has(alvoLimpo.norm)) return;
+      totalCoberturasAgente += 1;
+
+      grupo.participantes.forEach((original, norm) => {
+        if (norm === alvoLimpo.norm) return;
+        const atual = parceiros.get(norm) || {
+          nome: original,
+          vezes: 0,
+          ultimoTs: 0,
+          ultimaData: "",
+          locais: {}
+        };
+        atual.vezes += 1;
+        if (grupo.dataInfo.ts >= atual.ultimoTs && grupo.dataInfo.exibicao) {
+          atual.ultimoTs = grupo.dataInfo.ts;
+          atual.ultimaData = grupo.dataInfo.exibicao;
+        }
+        if (grupo.localOriginal) {
+          atual.locais[grupo.localOriginal] = (atual.locais[grupo.localOriginal] || 0) + 1;
+        }
+        parceiros.set(norm, atual);
+      });
+    });
+
+    const ordenados = Array.from(parceiros.values())
+      .map((p) => {
+        const topLocal = Object.entries(p.locais).sort((a, b) => b[1] - a[1])[0];
+        return {
+          nome: p.nome,
+          vezes: p.vezes,
+          ultimoTs: p.ultimoTs,
+          ultimaData: p.ultimaData,
+          localPrincipal: topLocal ? topLocal[0] : ""
+        };
+      })
+      .sort((a, b) => {
+        if (b.vezes !== a.vezes) return b.vezes - a.vezes;
+        if (b.ultimoTs !== a.ultimoTs) return b.ultimoTs - a.ultimoTs;
+        return a.nome.localeCompare(b.nome, "pt-BR");
+      });
+
+    const dupla = ordenados[0] || null;
+    const empatadosTopo = dupla
+      ? ordenados.filter((p) => p.vezes === dupla.vezes).length - 1
+      : 0;
+    const percentualSintonia =
+      dupla && totalCoberturasAgente > 0
+        ? Math.min(100, Math.round((dupla.vezes / totalCoberturasAgente) * 100))
+        : 0;
+
+    let selo = "Missão Solo";
+    if (totalCoberturasAgente === 0) selo = "Aguardando Missas";
+    else if (!dupla) selo = "Missão Solo";
+    else if (percentualSintonia >= 75 && dupla.vezes >= 3) selo = "Parceria Inseparável";
+    else if (dupla.vezes >= 5) selo = "Dupla Veterana";
+    else if (dupla.vezes >= 3) selo = "Sintonia Fina";
+    else if (dupla.vezes === 2) selo = "Parceria em Alta";
+    else selo = "Primeiro Encontro";
+
+    return {
+      ano: anoAlvo,
+      agente: alvoLimpo.original,
+      totalCoberturasAgente,
+      dupla,
+      empatadosTopo,
+      percentualSintonia,
+      selo,
+      ranking: ordenados.slice(0, 3)
+    };
+  }
+
+  global.PascomDuplaCore = { calcular, obterIniciais, escaparHtml };
+})(window);
+
+/* ===== MELHORIA #02 (BLOCO B): INTERFACE + GERADOR DE STORIES 9:16 ===== */
+(function (global) {
+  "use strict";
+
+  function obterCore() {
+    if (!global.PascomDuplaCore) {
+      console.error("[PascomDupla] Cole o Bloco A antes do Bloco B.");
+      return null;
+    }
+    return global.PascomDuplaCore;
+  }
+
+  function desenharRetanguloArredondado(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function obterCorDestaque(cfgCor) {
+    if (cfgCor) return cfgCor;
+    const cs = getComputedStyle(document.documentElement);
+    return (
+      cs.getPropertyValue("--liturgical-color").trim() ||
+      cs.getPropertyValue("--accent-color").trim() ||
+      "#2f6f4e"
+    );
+  }
+
+  async function gerarCardStories(dados, opcoes) {
+    const core = obterCore();
+    if (!core || !dados || !dados.dupla) return;
+
+    const cfg = opcoes || {};
+    const paroquia = cfg.paroquia || "@psjbpontanegra";
+    const accent = obterCorDestaque(cfg.cor);
+    const anoTexto = dados.ano ? String(dados.ano) : String(new Date().getFullYear());
+
+    const W = 1080, H = 1920;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    // Fundo escuro + brilho litúrgico
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, "#101418");
+    grad.addColorStop(1, "#1b222a");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    [
+      { x: W * 0.8, y: H * 0.14, r: 720, a: 0.35 },
+      { x: W * 0.2, y: H * 0.86, r: 620, a: 0.22 }
+    ].forEach((g) => {
+      const glow = ctx.createRadialGradient(g.x, g.y, 40, g.x, g.y, g.r);
+      glow.addColorStop(0, accent);
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.save();
+      ctx.globalAlpha = g.a;
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    });
+
+    const font = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = "center";
+
+    // Selo topo
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    desenharRetanguloArredondado(ctx, 270, 170, 540, 68, 34);
+    ctx.fill();
+    ctx.fillStyle = "#f4f6f8";
+    ctx.font = `700 28px ${font}`;
+    ctx.fillText(`PASCOM WRAPPED • ${anoTexto}`, W / 2, 214);
+
+    ctx.fillStyle = "rgba(255,255,255,0.72)";
+    ctx.font = `600 34px ${font}`;
+    ctx.fillText("MINHA DUPLA DE MISSÃO", W / 2, 330);
+
+    // Card central
+    ctx.fillStyle = "rgba(255,255,255,0.07)";
+    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.lineWidth = 3;
+    desenharRetanguloArredondado(ctx, 90, 390, 900, 960, 48);
+    ctx.fill();
+    ctx.stroke();
+
+    // Avatares
+    const cy = 570;
+    ctx.save();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#ffffff";
+
+    ctx.beginPath();
+    ctx.arc(W / 2 - 72, cy, 98, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(W / 2 + 72, cy, 98, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `800 58px ${font}`;
+    ctx.fillText(core.obterIniciais(dados.agente), W / 2 - 72, cy + 20);
+    ctx.fillText(core.obterIniciais(dados.dupla.nome), W / 2 + 72, cy + 20);
+
+    // Nomes
+    ctx.fillStyle = "rgba(255,255,255,0.78)";
+    ctx.font = `600 36px ${font}`;
+    ctx.fillText(`${dados.agente}  +`, W / 2, 760);
+
+    ctx.fillStyle = "#ffffff";
+    const tamNome = dados.dupla.nome.length > 18 ? 58 : 74;
+    ctx.font = `800 ${tamNome}px ${font}`;
+    ctx.fillText(dados.dupla.nome, W / 2, 850, 820);
+
+    // Selo de sintonia
+    ctx.fillStyle = accent;
+    desenharRetanguloArredondado(ctx, 310, 905, 460, 64, 32);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `700 30px ${font}`;
+    ctx.fillText(dados.selo.toUpperCase(), W / 2, 947);
+
+    // Números
+    const rotuloCob = dados.dupla.vezes === 1 ? "cobertura juntos" : "coberturas juntos";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `800 92px ${font}`;
+    ctx.fillText(`${dados.dupla.vezes}`, W / 2 - 210, 1110);
+    ctx.fillText(`${dados.percentualSintonia}%`, W / 2 + 210, 1110);
+
+    ctx.fillStyle = "rgba(255,255,255,0.74)";
+    ctx.font = `600 30px ${font}`;
+    ctx.fillText(rotuloCob, W / 2 - 210, 1160);
+    ctx.fillText("de sintonia", W / 2 + 210, 1160);
+
+    if (dados.dupla.localPrincipal) {
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.font = `600 32px ${font}`;
+      ctx.fillText(`📍 Ponto de encontro: ${dados.dupla.localPrincipal}`, W / 2, 1270, 820);
+    }
+
+    // Caixa para @marcação no Instagram
+    ctx.save();
+    ctx.setLineDash([14, 12]);
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.lineWidth = 3;
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    desenharRetanguloArredondado(ctx, 180, 1430, 720, 150, 32);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = "rgba(255,255,255,0.78)";
+    ctx.font = `600 30px ${font}`;
+    ctx.fillText("MARQUE SUA DUPLA AQUI 👇", W / 2, 1492);
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.font = `500 26px ${font}`;
+    ctx.fillText("(cole a @menção do Instagram neste espaço)", W / 2, 1545);
+
+    // Rodapé
+    ctx.fillStyle = "rgba(255,255,255,0.68)";
+    ctx.font = `700 30px ${font}`;
+    ctx.fillText(`PASCOM • ${paroquia}`, W / 2, 1740);
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) return;
+
+    const nomeArquivo = `dupla-de-missao-${anoTexto}.png`;
+    const arquivo = new File([blob], nomeArquivo, { type: "image/png" });
+
+    if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+      try {
+        await navigator.share({
+          files: [arquivo],
+          title: `Minha Dupla de Missão ${anoTexto}`,
+          text: `Minha Dupla de Missão ${anoTexto} na PASCOM foi ${dados.dupla.nome}! ${dados.dupla.vezes} coberturas juntos (${paroquia})`
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = nomeArquivo;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function renderizar(nomeAgente, registros, opcoes) {
+    const core = obterCore();
+    if (!core) return null;
+
+    const cfg = opcoes || {};
+    const slot = document.getElementById(cfg.slotId || "pascom-dupla-slot");
+    if (!slot) return null;
+
+    const dados = core.calcular(nomeAgente, registros, cfg);
+    const esc = core.escaparHtml;
+    const estiloCor = cfg.cor ? ` style="--dupla-accent: ${esc(cfg.cor)};"` : "";
+    const iniAgente = core.obterIniciais(dados.agente);
+    const anoExib = dados.ano || new Date().getFullYear();
+
+    let corpoHtml = "";
+
+    if (!dados.dupla) {
+      const msgSub =
+        dados.totalCoberturasAgente > 0
+          ? "Você cobriu as celebrações do ano sem outro agente registrado na mesma data, horário e local."
+          : "Assim que houver coberturas compartilhadas neste ano, sua dupla aparece aqui.";
+
+      corpoHtml = `
+        <div class="pascom-dupla-hero">
+          <div class="pascom-dupla-avatars" aria-hidden="true">
+            <span class="pascom-dupla-avatar">${esc(iniAgente)}</span>
+          </div>
+          <div>
+            <h3 class="pascom-dupla-title">${
+              dados.totalCoberturasAgente > 0 ? "Firme em missão solo" : "Sem dupla registrada"
+            }</h3>
+            <p class="pascom-dupla-subtitle">${esc(msgSub)}</p>
+          </div>
+        </div>
+      `;
+    } else {
+      const iniParceiro = core.obterIniciais(dados.dupla.nome);
+      const rotuloVezes =
+        dados.dupla.vezes === 1 ? "1 cobertura juntos" : `${dados.dupla.vezes} coberturas juntos`;
+      const pillLocal = dados.dupla.localPrincipal
+        ? `<span class="pascom-dupla-pill">📍 ${esc(dados.dupla.localPrincipal)}</span>`
+        : "";
+      const pillUltima = dados.dupla.ultimaData
+        ? `<span class="pascom-dupla-pill">Última: ${esc(dados.dupla.ultimaData)}</span>`
+        : "";
+      const extraEmpate =
+        dados.empatadosTopo > 0
+          ? `<span class="pascom-dupla-pill">Empate +${dados.empatadosTopo}</span>`
+          : "";
+
+      const medalhas = ["🥇", "🥈", "🥉"];
+      const podioHtml =
+        dados.ranking.length > 1
+          ? `
+            <div class="pascom-dupla-podium">
+              <span class="pascom-dupla-podium-label">Top parceiros do ano</span>
+              ${dados.ranking
+                .map(
+                  (p, i) => `
+                  <div class="pascom-dupla-row">
+                    <span class="pascom-dupla-row-name">${medalhas[i] || "•"} ${esc(p.nome)}</span>
+                    <span class="pascom-dupla-row-count">${p.vezes}x</span>
+                  </div>
+                `
+                )
+                .join("")}
+            </div>
+          `
+          : "";
+
+      corpoHtml = `
+        <div class="pascom-dupla-hero">
+          <div class="pascom-dupla-avatars" aria-hidden="true">
+            <span class="pascom-dupla-avatar">${esc(iniAgente)}</span>
+            <span class="pascom-dupla-avatar pascom-dupla-avatar--partner">${esc(iniParceiro)}</span>
+          </div>
+          <div>
+            <h3 class="pascom-dupla-title">${esc(dados.dupla.nome)}</h3>
+            <p class="pascom-dupla-subtitle">
+              Quem mais dividiu cobertura com você em ${esc(anoExib)} (${dados.dupla.vezes} de ${dados.totalCoberturasAgente}).
+            </p>
+          </div>
+        </div>
+        <div class="pascom-dupla-pills">
+          <span class="pascom-dupla-pill">🤝 ${esc(rotuloVezes)}</span>
+          ${pillLocal}
+          ${pillUltima}
+          ${extraEmpate}
+        </div>
+        <div class="pascom-dupla-bar-wrap">
+          <div class="pascom-dupla-bar-head">
+            <span>Sintonia na escala</span>
+            <span>${dados.percentualSintonia}%</span>
+          </div>
+          <div class="pascom-dupla-bar-track">
+            <div class="pascom-dupla-bar-fill" style="width: ${Math.max(
+              0,
+              Math.min(100, dados.percentualSintonia)
+            )}%;"></div>
+          </div>
+        </div>
+        ${podioHtml}
+        <div class="pascom-dupla-actions">
+          <button type="button" class="pascom-dupla-share-btn">
+            📲 Gerar Card para Stories
+          </button>
+        </div>
+      `;
+    }
+
+    slot.innerHTML = `
+      <article class="pascom-dupla-card"${estiloCor}>
+        <div class="pascom-dupla-top">
+          <span class="pascom-dupla-kicker">Dupla de Missão • ${esc(anoExib)}</span>
+          <span class="pascom-dupla-badge">${esc(dados.selo)}</span>
+        </div>
+        ${corpoHtml}
+      </article>
+    `;
+
+    const btnStories = slot.querySelector(".pascom-dupla-share-btn");
+    if (btnStories && dados.dupla) {
+      btnStories.addEventListener("click", async () => {
+        const textoOriginal = btnStories.textContent;
+        btnStories.disabled = true;
+        btnStories.textContent = "Gerando card 9:16...";
+        try {
+          await gerarCardStories(dados, cfg);
+        } finally {
+          btnStories.disabled = false;
+          btnStories.textContent = textoOriginal;
+        }
+      });
+    }
+
+    return dados;
+  }
+
+  global.PascomDupla = {
+    calcular: function (nomeAgente, registros, opcoes) {
+      const core = obterCore();
+      return core ? core.calcular(nomeAgente, registros, opcoes) : null;
+    },
+    renderizar,
+    gerarCardStories
+  };
 })(window);
