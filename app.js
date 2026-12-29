@@ -1122,6 +1122,15 @@ if (window.PascomDupla) {
       paroquia: "@psjbpontanegra"
     });
   }
+
+/* ===== PASSO 5: HORAS EM MISSÃO E MÊS DE OURO ===== */
+  if (window.PascomHorasMes) {
+    const servicosDoAgenteHoras = obterEscalasAnuaisDoAgente(agenteAtual);
+    window.PascomHorasMes.renderizar(servicosDoAgenteHoras, {
+      ano: dados.ano
+    });
+  }
+  
   abrirModal("modal-passaporte");
 }
 
