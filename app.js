@@ -2702,3 +2702,113 @@ inicializarOneSignal();
 
   global.PascomHorasCore = { calcular, formatarHoras, escaparHtml };
 })(window);
+
+/* ===== MELHORIA #03 (BLOCO B): INTERFACE HORAS EM MISSÃO E MÊS DE OURO ===== */
+(function (global) {
+  "use strict";
+
+  function renderizar(servicos, opcoes) {
+    const core = global.PascomHorasCore;
+    if (!core) {
+      console.error("[PascomHorasMes] Cole o Bloco A antes do Bloco B.");
+      return null;
+    }
+
+    const cfg = opcoes || {};
+    const slot = document.getElementById(cfg.slotId || "pascom-horas-slot");
+    if (!slot) return null;
+
+    const dados = core.calcular(servicos, cfg);
+    const esc = core.escaparHtml;
+    const estiloCor = cfg.cor ? ` style="--horas-accent: ${esc(cfg.cor)};"` : "";
+
+    const rotuloCel =
+      dados.totalCelebracoes === 1 ? "1 celebração" : `${dados.totalCelebracoes} celebrações`;
+    const textoHoras = dados.totalMinutos > 0 ? `~${dados.horasTexto}` : "0h";
+
+    const tituloMesOuro = dados.mesOuro ? dados.mesOuro.nome : "A definir";
+    const subMesOuro = dados.mesOuro
+      ? `${dados.mesOuro.qtd} ${dados.mesOuro.qtd === 1 ? "missa" : "missas"} • ~${core.formatarHoras(dados.mesOuro.minutos)}`
+      : "Sem registros no ano";
+
+    const seloTopo = dados.mesOuro
+      ? `🏆 ${dados.mesOuro.curto}/${dados.ano}`
+      : `Temporada ${dados.ano}`;
+
+    const barrasHtml = dados.resumoMensal
+      .map((m) => {
+        const ehOuro = Boolean(dados.mesOuro && m.indice === dados.mesOuro.indice);
+        const alturaPx =
+          m.qtd === 0 ? 4 : Math.max(10, Math.round((m.qtd / Math.max(1, dados.maxQtd)) * 42));
+        const classeBar = ehOuro
+          ? "pascom-horas-bar pascom-horas-bar--ouro"
+          : m.qtd > 0
+            ? "pascom-horas-bar pascom-horas-bar--ativo"
+            : "pascom-horas-bar";
+        const classeCol = ehOuro
+          ? "pascom-horas-col pascom-horas-col--ouro"
+          : "pascom-horas-col";
+        const tooltip = `${m.nome}: ${m.qtd} ${m.qtd === 1 ? "celebração" : "celebrações"} (~${core.formatarHoras(m.minutos)})`;
+
+        return `
+          <div class="${classeCol}" title="${esc(tooltip)}">
+            <span class="pascom-horas-bar-num">${m.qtd > 0 ? m.qtd : ""}</span>
+            <div class="${classeBar}" style="height: ${alturaPx}px;"></div>
+            <span class="pascom-horas-bar-mes">${esc(m.sigla)}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    const pillEmpate =
+      dados.empatados > 0
+        ? `<span class="pascom-horas-pill">Empate no topo (+${dados.empatados})</span>`
+        : "";
+
+    slot.innerHTML = `
+      <article class="pascom-horas-card"${estiloCor}>
+        <div class="pascom-horas-top">
+          <span class="pascom-horas-kicker">Horas em Missão &amp; Mês de Ouro</span>
+          <span class="pascom-horas-badge">${esc(seloTopo)}</span>
+        </div>
+
+        <div class="pascom-horas-grid">
+          <div class="pascom-horas-box">
+            <span class="pascom-horas-label">⏱️ Horas em Missão</span>
+            <strong class="pascom-horas-value">${esc(textoHoras)}</strong>
+            <span class="pascom-horas-sub">${esc(rotuloCel)} (est. 1h30/missa)</span>
+          </div>
+          <div class="pascom-horas-box pascom-horas-box--gold">
+            <span class="pascom-horas-label">🏆 Mês de Ouro</span>
+            <strong class="pascom-horas-value">${esc(tituloMesOuro)}</strong>
+            <span class="pascom-horas-sub">${esc(subMesOuro)}</span>
+          </div>
+        </div>
+
+        <div class="pascom-horas-chart-wrap">
+          <div class="pascom-horas-chart-head">
+            <span>Ritmo mensal (${esc(dados.ano)})</span>
+            <span>${dados.mesesAtivos}/12 meses ativos</span>
+          </div>
+          <div class="pascom-horas-chart" role="img" aria-label="Distribuição mensal de celebrações">
+            ${barrasHtml}
+          </div>
+        </div>
+
+        <div class="pascom-horas-pills">
+          <span class="pascom-horas-pill">📊 Média: ${esc(dados.mediaMensal)}/mês ativo</span>
+          ${pillEmpate}
+        </div>
+      </article>
+    `;
+
+    return dados;
+  }
+
+  global.PascomHorasMes = {
+    calcular: function (servicos, opcoes) {
+      return global.PascomHorasCore ? global.PascomHorasCore.calcular(servicos, opcoes) : null;
+    },
+    renderizar
+  };
+})(window);
