@@ -1595,6 +1595,199 @@ html, body {
   cursor: wait;
 }
 
+/* ===== MELHORIA #03: HORAS EM MISSÃO E MÊS DE OURO ===== */
+.pascom-horas-slot {
+  margin: 14px 0;
+}
+
+.pascom-horas-card {
+  --horas-accent: var(--liturgical-color, var(--accent-color, #2f6f4e));
+  --horas-gold: #f5b82e;
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 18px;
+  background: rgba(128, 128, 128, 0.08);
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: inherit;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
+}
+
+.pascom-horas-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at top right,
+    rgba(245, 184, 46, 0.16),
+    transparent 58%
+  );
+  pointer-events: none;
+}
+
+.pascom-horas-top,
+.pascom-horas-grid,
+.pascom-horas-chart-wrap,
+.pascom-horas-pills {
+  position: relative;
+  z-index: 1;
+}
+
+.pascom-horas-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pascom-horas-kicker {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.pascom-horas-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 184, 46, 0.42);
+  background: rgba(245, 184, 46, 0.14);
+}
+
+.pascom-horas-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pascom-horas-box {
+  border-radius: 14px;
+  padding: 12px;
+  background: rgba(128, 128, 128, 0.1);
+  border: 1px solid rgba(128, 128, 128, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pascom-horas-box--gold {
+  background: rgba(245, 184, 46, 0.1);
+  border-color: rgba(245, 184, 46, 0.36);
+}
+
+.pascom-horas-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.78;
+}
+
+.pascom-horas-value {
+  font-size: 1.32rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.pascom-horas-sub {
+  font-size: 0.75rem;
+  opacity: 0.8;
+  line-height: 1.3;
+}
+
+.pascom-horas-chart-wrap {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(128, 128, 128, 0.25);
+}
+
+.pascom-horas-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.78;
+  margin-bottom: 10px;
+}
+
+.pascom-horas-chart {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 5px;
+  align-items: end;
+  height: 76px;
+}
+
+.pascom-horas-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 100%;
+}
+
+.pascom-horas-bar-num {
+  font-size: 0.62rem;
+  font-weight: 700;
+  opacity: 0.82;
+  min-height: 12px;
+}
+
+.pascom-horas-bar {
+  width: 100%;
+  max-width: 16px;
+  border-radius: 6px 6px 3px 3px;
+  background: rgba(128, 128, 128, 0.2);
+  transition: height 0.45s ease;
+}
+
+.pascom-horas-bar--ativo {
+  background: var(--horas-accent);
+  opacity: 0.78;
+}
+
+.pascom-horas-bar--ouro {
+  background: linear-gradient(180deg, #ffd466 0%, var(--horas-gold) 100%);
+  opacity: 1;
+  box-shadow: 0 0 10px rgba(245, 184, 46, 0.45);
+}
+
+.pascom-horas-bar-mes {
+  font-size: 0.64rem;
+  font-weight: 700;
+  opacity: 0.68;
+}
+
+.pascom-horas-col--ouro .pascom-horas-bar-mes,
+.pascom-horas-col--ouro .pascom-horas-bar-num {
+  color: var(--horas-gold);
+  opacity: 1;
+}
+
+.pascom-horas-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pascom-horas-pill {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.12);
+  border: 1px solid rgba(128, 128, 128, 0.2);
+}
+
 /* RESPONSIVIDADE MOBILE */
 @media (max-width: 768px) {
   .desktop-tabs,
