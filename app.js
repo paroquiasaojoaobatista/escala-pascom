@@ -1130,6 +1130,14 @@ if (window.PascomDupla) {
       ano: dados.ano
     });
   }
+
+  /* ===== PASSO 5: MAPA DE CALOR LITÚRGICO ===== */
+  if (window.PascomHeat) {
+    const servicosDoAgenteHeat = obterEscalasAnuaisDoAgente(agenteAtual);
+    window.PascomHeat.renderizar(servicosDoAgenteHeat, {
+      ano: dados.ano
+    });
+  }
   
   abrirModal("modal-passaporte");
 }
@@ -2817,6 +2825,419 @@ inicializarOneSignal();
   global.PascomHorasMes = {
     calcular: function (servicos, opcoes) {
       return global.PascomHorasCore ? global.PascomHorasCore.calcular(servicos, opcoes) : null;
+    },
+    renderizar
+  };
+})(window);
+
+/* ===== MELHORIA #04 (BLOCO A): MOTOR DO MAPA DE CALOR LITÚRGICO ===== */
+(function (global) {
+  "use strict";
+
+  const MESES_CURTOS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+  const DIA_MS = 86400000;
+
+  function normalizar(texto) {
+    return String(texto || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function escaparHtml(texto) {
+    return String(texto || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // Algoritmo gregoriano para encontrar a Páscoa de qualquer ano
+  function calcularPascoaUTC(ano) {
+    const a = ano % 19;
+    const b = Math.floor(ano / 100);
+    const c = ano % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const mes = Math.floor((h + l - 7 * m + 114) / 31);
+    const dia = ((h + l - 7 * m + 114) % 31) + 1;
+    return Date.UTC(ano, mes - 1, dia);
+  }
+
+  function criarReferenciasLiturgicas(ano) {
+    const pascoa = calcularPascoaUTC(ano);
+    const natal = Date.UTC(ano, 11, 25);
+    const diaSemNatal = new Date(natal).getUTCDay();
+    const diasAte4Dom = diaSemNatal === 0 ? 7 : diaSemNatal;
+    const adventoInicio = natal - (diasAte4Dom + 21) * DIA_MS;
+
+    // Fim do Tempo do Natal: domingo seguinte a 6 de janeiro
+    let batismo = Date.UTC(ano, 0, 7);
+    while (new Date(batismo).getUTCDay() !== 0) {
+      batismo += DIA_MS;
+    }
+
+    return {
+      pascoa,
+      cinzas: pascoa - 46 * DIA_MS,
+      ramos: pascoa - 7 * DIA_MS,
+      sextaSanta: pascoa - 2 * DIA_MS,
+      pentecostes: pascoa + 49 * DIA_MS,
+      corpusChristi: pascoa + 60 * DIA_MS,
+      adventoInicio,
+      natal,
+      batismo
+    };
+  }
+
+  function classificarTempoLiturgico(utcMs, mes, dia, refs) {
+    if (utcMs === refs.ramos) return { cor: "vermelho", nome: "Domingo de Ramos" };
+    if (utcMs === refs.sextaSanta) return { cor: "vermelho", nome: "Sexta-feira Santa" };
+    if (utcMs === refs.pentecostes) return { cor: "vermelho", nome: "Pentecostes" };
+    if (utcMs === refs.corpusChristi) return { cor: "branco", nome: "Corpus Christi" };
+
+    // Datas fixas importantes (inclui São João Batista em 24/06)
+    if (mes === 6 && dia === 24) return { cor: "branco", nome: "Solenidade de São João Batista" };
+    if (mes === 10 && dia === 12) return { cor: "branco", nome: "N. Sra. Aparecida" };
+    if (mes === 11 && dia === 2) return { cor: "roxo", nome: "Finados" };
+    if (mes === 12 && dia === 8) return { cor: "branco", nome: "Imaculada Conceição" };
+
+    if (utcMs <= refs.batismo || utcMs >= refs.natal) {
+      return { cor: "branco", nome: "Tempo do Natal" };
+    }
+    if (utcMs >= refs.cinzas && utcMs < refs.pascoa) {
+      return { cor: "roxo", nome: "Quaresma" };
+    }
+    if (utcMs >= refs.pascoa && utcMs < refs.pentecostes) {
+      return { cor: "branco", nome: "Tempo Pascal" };
+    }
+    if (utcMs >= refs.adventoInicio && utcMs < refs.natal) {
+      return { cor: "roxo", nome: "Advento" };
+    }
+    return { cor: "verde", nome: "Tempo Comum" };
+  }
+
+  function parsearData(dataStr, anoExplicito) {
+    const s = String(dataStr || "").trim();
+    const anoFallback = anoExplicito ? Number(anoExplicito) : null;
+    if (!s) return null;
+
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return { ano: Number(m[1]), mes: Number(m[2]), dia: Number(m[3]) };
+
+    m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);
+    if (m) {
+      let ano = m[3] ? Number(m[3]) : anoFallback;
+      if (ano && ano < 100) ano += 2000;
+      return { ano: ano || null, mes: Number(m[2]), dia: Number(m[1]) };
+    }
+    return null;
+  }
+
+  function normalizarHora(texto) {
+    const m = String(texto || "").match(/(\d{1,2})\s*[:hH]\s*(\d{0,2})/);
+    if (!m) return String(texto || "").trim();
+    return `${String(Number(m[1])).padStart(2, "0")}:${String(m[2] ? Number(m[2]) : 0).padStart(2, "0")}`;
+  }
+
+  function calcular(servicos, opcoes) {
+    const cfg = opcoes || {};
+    const ano = Number(cfg.ano || new Date().getFullYear());
+    const refs = criarReferenciasLiturgicas(ano);
+    const lista = Array.isArray(servicos) ? servicos : [];
+
+    // Agrupa celebrações únicas por dia (sem duplicar quem fez 2 funções na mesma missa)
+    const eventosPorDia = new Map();
+
+    lista.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      const d = parsearData(item.data ?? item.date ?? "", item.ano ?? item.year);
+      if (!d || (d.ano && d.ano !== ano)) return;
+
+      const iso = `${ano}-${String(d.mes).padStart(2, "0")}-${String(d.dia).padStart(2, "0")}`;
+      const hora = normalizarHora(item.horario ?? item.hora ?? item.time ?? "");
+      const local = String(
+        item.local ?? item.comunidade ?? item.igreja ?? item.capela ?? ""
+      ).trim();
+      const celebracao = String(
+        item.celebracao ?? item.missa ?? item.evento ?? item.titulo ?? ""
+      ).trim();
+      const chaveMissa = `${hora}|${normalizar(local || celebracao || String(idx))}`;
+
+      if (!eventosPorDia.has(iso)) eventosPorDia.set(iso, new Map());
+      const mapaDia = eventosPorDia.get(iso);
+
+      if (!mapaDia.has(chaveMissa)) {
+        const resumo = [local || celebracao || "Celebração", hora].filter(Boolean).join(" • ");
+        mapaDia.set(chaveMissa, resumo);
+      }
+    });
+
+    // Monta a grade completa de 1º de janeiro a 31 de dezembro
+    const inicioUTC = Date.UTC(ano, 0, 1);
+    const fimUTC = Date.UTC(ano, 11, 31);
+    const offsetInicio = new Date(inicioUTC).getUTCDay(); // 0 = Domingo
+
+    const celulas = [];
+    for (let i = 0; i < offsetInicio; i += 1) {
+      celulas.push(null);
+    }
+
+    const mesesPosicao = {};
+    const contagemCores = { verde: 0, roxo: 0, branco: 0, vermelho: 0 };
+    const diasPorIso = {};
+    let totalDiasAtivos = 0;
+    let totalCelebracoes = 0;
+    let ultimoDiaAtivo = null;
+    let ultimaColunaAtiva = -1;
+
+    for (let utc = inicioUTC; utc <= fimUTC; utc += DIA_MS) {
+      const dt = new Date(utc);
+      const mes = dt.getUTCMonth() + 1;
+      const dia = dt.getUTCDate();
+      const iso = `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+      const dataBr = `${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${ano}`;
+
+      const indiceCelula = celulas.length;
+      const coluna = Math.floor(indiceCelula / 7);
+      if (dia === 1) {
+        mesesPosicao[coluna] = MESES_CURTOS[mes - 1];
+      }
+
+      const tempo = classificarTempoLiturgico(utc, mes, dia, refs);
+      const mapaDia = eventosPorDia.get(iso);
+      const itens = mapaDia ? Array.from(mapaDia.values()) : [];
+      const qtd = itens.length;
+
+      const infoDia = {
+        iso,
+        dataBr,
+        mes,
+        dia,
+        coluna,
+        qtd,
+        itens,
+        cor: tempo.cor,
+        tempoNome: tempo.nome
+      };
+
+      if (qtd > 0) {
+        totalDiasAtivos += 1;
+        totalCelebracoes += qtd;
+        contagemCores[tempo.cor] = (contagemCores[tempo.cor] || 0) + 1;
+        ultimoDiaAtivo = infoDia;
+        ultimaColunaAtiva = coluna;
+      }
+
+      diasPorIso[iso] = infoDia;
+      celulas.push(infoDia);
+    }
+
+    // Completa a última coluna até sábado
+    while (celulas.length % 7 !== 0) {
+      celulas.push(null);
+    }
+
+    const totalColunas = celulas.length / 7;
+
+    // Maior sequência de semanas consecutivas com serviço
+    let seqAtual = 0;
+    let maiorSequenciaSemanas = 0;
+    for (let col = 0; col < totalColunas; col += 1) {
+      let teveNaSemana = false;
+      for (let row = 0; row < 7; row += 1) {
+        const c = celulas[col * 7 + row];
+        if (c && c.qtd > 0) {
+          teveNaSemana = true;
+          break;
+        }
+      }
+      if (teveNaSemana) {
+        seqAtual += 1;
+        if (seqAtual > maiorSequenciaSemanas) maiorSequenciaSemanas = seqAtual;
+      } else {
+        seqAtual = 0;
+      }
+    }
+
+    return {
+      ano,
+      celulas,
+      totalColunas,
+      mesesPosicao,
+      diasPorIso,
+      totalDiasAtivos,
+      totalCelebracoes,
+      maiorSequenciaSemanas,
+      contagemCores,
+      ultimoDiaAtivo,
+      ultimaColunaAtiva
+    };
+  }
+
+  global.PascomHeatCore = { calcular, escaparHtml };
+})(window);
+
+/* ===== MELHORIA #04 (BLOCO B): INTERFACE DO MAPA DE CALOR LITÚRGICO ===== */
+(function (global) {
+  "use strict";
+
+  function renderizar(servicos, opcoes) {
+    const core = global.PascomHeatCore;
+    if (!core) {
+      console.error("[PascomHeat] Cole o Bloco A antes do Bloco B.");
+      return null;
+    }
+
+    const cfg = opcoes || {};
+    const slot = document.getElementById(cfg.slotId || "pascom-heat-slot");
+    if (!slot) return null;
+
+    const dados = core.calcular(servicos, cfg);
+    const esc = core.escaparHtml;
+
+    const mesesHtml = [];
+    for (let col = 0; col < dados.totalColunas; col += 1) {
+      const lbl = dados.mesesPosicao[col] || "";
+      mesesHtml.push(`<span class="pascom-heat-month-lbl">${esc(lbl)}</span>`);
+    }
+
+    const celulasHtml = dados.celulas
+      .map((c) => {
+        if (!c) return `<span class="pascom-heat-cell pascom-heat-cell--vazio"></span>`;
+        if (c.qtd === 0) {
+          return `<span class="pascom-heat-cell" title="${esc(c.dataBr)} • ${esc(c.tempoNome)}"></span>`;
+        }
+        const multi = c.qtd > 1 ? " pascom-heat-cell--multi" : "";
+        const sel =
+          dados.ultimoDiaAtivo && dados.ultimoDiaAtivo.iso === c.iso
+            ? " pascom-heat-cell--selecionado"
+            : "";
+        const titulo = `${c.dataBr} • ${c.tempoNome} (${c.qtd}x)`;
+        return `<button type="button" class="pascom-heat-cell pascom-heat-cell--ativo pascom-heat-cell--${esc(
+          c.cor
+        )}${multi}${sel}" data-iso="${esc(c.iso)}" title="${esc(titulo)}" aria-label="${esc(
+          titulo
+        )}"></button>`;
+      })
+      .join("");
+
+    const badgeTexto =
+      dados.totalDiasAtivos === 1
+        ? "1 dia em missão"
+        : `${dados.totalDiasAtivos} dias em missão`;
+
+    const streakTexto =
+      dados.maiorSequenciaSemanas > 1
+        ? ` • 🔥 ${dados.maiorSequenciaSemanas} sem. seguidas`
+        : "";
+
+    function montarDetalheHtml(diaInfo) {
+      if (!diaInfo) {
+        return `
+          <div class="pascom-heat-detail-head">
+            <span>Calendário pronto para ${esc(dados.ano)}</span>
+          </div>
+          <div class="pascom-heat-detail-sub">
+            Cada dia em que você servir acende aqui na cor litúrgica correspondente.
+          </div>
+        `;
+      }
+      const rotuloQtd =
+        diaInfo.qtd === 1 ? "1 celebração" : `${diaInfo.qtd} celebrações`;
+      const listaItens = diaInfo.itens.join("  |  ");
+      return `
+        <div class="pascom-heat-detail-head">
+          <span>📅 ${esc(diaInfo.dataBr)} • ${esc(diaInfo.tempoNome)}</span>
+          <span>${esc(rotuloQtd)}</span>
+        </div>
+        <div class="pascom-heat-detail-sub">${esc(listaItens)}</div>
+      `;
+    }
+
+    slot.innerHTML = `
+      <article class="pascom-heat-card">
+        <div class="pascom-heat-top">
+          <span class="pascom-heat-kicker">Mapa de Calor Litúrgico • ${esc(dados.ano)}</span>
+          <span class="pascom-heat-badge">${esc(badgeTexto)}</span>
+        </div>
+
+        <div class="pascom-heat-wrap">
+          <div class="pascom-heat-days" aria-hidden="true">
+            <span>D</span><span></span><span>T</span><span></span><span>Q</span><span></span><span>S</span>
+          </div>
+          <div class="pascom-heat-scroll">
+            <div class="pascom-heat-months" style="grid-template-columns: repeat(${dados.totalColunas}, 12px);">
+              ${mesesHtml.join("")}
+            </div>
+            <div class="pascom-heat-grid">
+              ${celulasHtml}
+            </div>
+          </div>
+        </div>
+
+        <div class="pascom-heat-detail">
+          ${montarDetalheHtml(dados.ultimoDiaAtivo)}
+        </div>
+
+        <div class="pascom-heat-legend">
+          <span class="pascom-heat-leg-item"><i class="pascom-heat-dot" style="background:#2ecc71;"></i> Comum (${dados.contagemCores.verde})</span>
+          <span class="pascom-heat-leg-item"><i class="pascom-heat-dot" style="background:#9b6bff;"></i> Quaresma/Adv (${dados.contagemCores.roxo})</span>
+          <span class="pascom-heat-leg-item"><i class="pascom-heat-dot" style="background:#f5c542;"></i> Festas/Páscoa (${dados.contagemCores.branco})</span>
+          <span class="pascom-heat-leg-item"><i class="pascom-heat-dot" style="background:#ef5350;"></i> Solen. Verm. (${dados.contagemCores.vermelho})</span>
+          ${streakTexto ? `<span class="pascom-heat-leg-item">${esc(streakTexto.trim())}</span>` : ""}
+        </div>
+      </article>
+    `;
+
+    // Interação de toque/clique nas células ativas
+    const detalheBox = slot.querySelector(".pascom-heat-detail");
+    const grid = slot.querySelector(".pascom-heat-grid");
+    if (grid && detalheBox) {
+      grid.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".pascom-heat-cell--ativo");
+        if (!btn) return;
+        const info = dados.diasPorIso[btn.dataset.iso];
+        if (!info) return;
+
+        const anterior = grid.querySelector(".pascom-heat-cell--selecionado");
+        if (anterior) anterior.classList.remove("pascom-heat-cell--selecionado");
+        btn.classList.add("pascom-heat-cell--selecionado");
+        detalheBox.innerHTML = montarDetalheHtml(info);
+      });
+    }
+
+    // Posiciona a rolagem horizontal automaticamente na região do último serviço
+    const scrollEl = slot.querySelector(".pascom-heat-scroll");
+    if (scrollEl) {
+      const posicionarScroll = () => {
+        if (dados.ultimaColunaAtiva >= 0) {
+          const destino = Math.max(0, dados.ultimaColunaAtiva * 15 - scrollEl.clientWidth * 0.65);
+          scrollEl.scrollLeft = destino;
+        } else {
+          scrollEl.scrollLeft = scrollEl.scrollWidth;
+        }
+      };
+      requestAnimationFrame(posicionarScroll);
+      setTimeout(posicionarScroll, 150);
+    }
+
+    return dados;
+  }
+
+  global.PascomHeat = {
+    calcular: function (servicos, opcoes) {
+      return global.PascomHeatCore ? global.PascomHeatCore.calcular(servicos, opcoes) : null;
     },
     renderizar
   };
